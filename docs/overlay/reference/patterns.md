@@ -361,12 +361,12 @@ test.beforeAll(async ({ rhdh }) => {
 
 ### Extend RHDH Readiness Wait
 
+The readiness wait has no deadline of its own; it runs until the test timeout `deploy()` sets. To give a slow deployment more time, raise that one budget:
+
 ```typescript
 test.beforeAll(async ({ rhdh }) => {
-  test.setTimeout(10 * 60 * 1000);
   await rhdh.configure({ auth: "keycloak" });
-  await rhdh.deploy();
-  await rhdh.waitUntilReady(600); // seconds
+  await rhdh.deploy({ timeout: 15 * 60 * 1000 }); // ms, covers install and readiness
 });
 ```
 

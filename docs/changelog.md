@@ -2,7 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.9] - Current
+## [2.2.10] - Current
+
+### Changed
+
+- `RHDHDeployment.waitUntilReady()` no longer has a 500s deadline of its own. Called without a timeout, as `deploy()` does, it is bounded by the running Playwright test's timeout (600s from `deploy()` by default, or `deploy({ timeout })`), the way a locator is. A deployment whose image pull is throttled for minutes now uses the rest of that budget instead of failing at the shorter, separate clock. Pass a timeout in seconds to keep a deadline, for example outside a Playwright test.
+- The route check now waits for the RHDH app shell (`<div id="root">`) in the response, not only a 2xx status.
+
+## [2.2.9]
 
 ### Fixed
 

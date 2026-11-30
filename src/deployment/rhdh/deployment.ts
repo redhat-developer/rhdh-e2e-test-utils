@@ -16,6 +16,7 @@ import {
 } from "../../utils/plugin-metadata.js";
 import { envsubst } from "../../utils/common.js";
 import { runOnce } from "../../playwright/run-once.js";
+import { routeCheckTimeoutMs, servesApp } from "./readiness.js";
 import cloneDeepWith from "lodash.clonedeepwith";
 import fs from "fs-extra";
 import {
@@ -399,7 +400,17 @@ export class RHDHDeployment {
     await $`oc scale deployment -l ${this._deploymentLabelSelector} --replicas=1 -n ${namespace}`;
   }
 
-  async waitUntilReady(timeout: number = 500): Promise<void> {
+  /**
+   * Waits until RHDH serves its app: every pod `Ready`, then the route answering with
+   * the app shell. Unrecoverable pod states (crash loop, missing image) still fail fast.
+   *
+   * Without `timeout` there is no deadline of its own: like a Playwright locator, the
+   * wait is bounded by the running test's timeout, which `deploy()` sets (600s by
+   * default, or yours with `deploy({ timeout })`). A slow image pull then uses whatever
+   * that budget has left instead of failing at a second, shorter clock. Outside a
+   * Playwright test, pass a timeout in seconds.
+   */
+  async waitUntilReady(timeout?: number): Promise<void> {
     const namespace = this.deploymentConfig.namespace;
     const labelSelector = this._labelSelector;
     const startTime = Date.now();
@@ -408,7 +419,7 @@ export class RHDHDeployment {
       await this.k8sClient.waitForPodsWithFailureDetection(
         namespace,
         labelSelector,
-        timeout,
+        timeout ?? Infinity,
       );
     } catch (error) {
       throw new Error(
@@ -417,14 +428,22 @@ export class RHDHDeployment {
       );
     }
 
-    // Use remaining timeout for route readiness check
-    const remaining = timeout * 1000 - (Date.now() - startTime);
+    // Pod Ready=True comes before the router serves traffic; wait for the app itself.
     await expect(async () => {
       const context = await request.newContext({ ignoreHTTPSErrors: true });
-      const response = await context.get(this.rhdhUrl);
-      await context.dispose();
-      expect(response.ok()).toBeTruthy();
-    }).toPass({ timeout: Math.max(remaining, 30_000), intervals: [5_000] });
+      try {
+        const response = await context.get(this.rhdhUrl);
+        expect(
+          servesApp(response.ok(), await response.text()),
+          `${this.rhdhUrl} responded ${response.status()} without the RHDH app`,
+        ).toBe(true);
+      } finally {
+        await context.dispose();
+      }
+    }).toPass({
+      timeout: routeCheckTimeoutMs(timeout, Date.now() - startTime),
+      intervals: [5_000],
+    });
     this._log(`RHDH is ready in ${namespace}`);
   }
 

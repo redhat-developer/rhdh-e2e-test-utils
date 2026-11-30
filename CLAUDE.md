@@ -156,7 +156,7 @@ Runs once before all tests:
 3. Applies ConfigMaps (app-config, dynamic-plugins)
 4. Applies Secrets (with `envsubst` for environment variable substitution)
 5. Installs RHDH via Helm or Operator
-6. Waits for readiness: pod `Ready=True` + route HTTP health check
+6. Waits for readiness: pod `Ready=True` + the route serving the app shell, bounded by the test timeout `deploy()` sets (no separate deadline)
 7. Sets `RHDH_BASE_URL` environment variable
 
 Helm upgrades perform `scaleDownAndRestart()` to avoid `MigrationLocked` errors. Fresh installs skip this.
@@ -240,6 +240,7 @@ yarn build && yarn test
 Test files:
 
 - `src/deployment/rhdh/deployment.test.ts` — plugin merge behavior
+- `src/deployment/rhdh/readiness.test.ts` — app-shell check and route-check deadline
 - `src/utils/merge-yamls.test.ts` — YAML merge strategies
 - `src/utils/kubernetes-client.test.ts` — transient image-pull classification
 - `src/utils/tests/plugin-metadata.*.test.ts` — metadata resolution (PR, nightly, fixtures)

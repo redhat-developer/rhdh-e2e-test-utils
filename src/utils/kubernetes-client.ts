@@ -630,7 +630,8 @@ class KubernetesClientHelper {
    *
    * @param namespace - Namespace to watch
    * @param labelSelector - Label selector (e.g., "app=myapp")
-   * @param timeoutSeconds - Maximum time to wait (default: 300)
+   * @param timeoutSeconds - Maximum time to wait (default: 500). `Infinity` leaves the
+   *   bound to the caller, e.g. the running Playwright test's timeout.
    * @param pollIntervalMs - How often to check pod status (default: 5000)
    */
   async waitForPodsWithFailureDetection(

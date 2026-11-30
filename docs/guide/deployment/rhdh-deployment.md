@@ -152,13 +152,14 @@ Any other value will throw an error during deployment.
 Wait for the RHDH deployment to be ready. Performs two-phase readiness check:
 
 1. **Pod readiness** — Waits for all pods to have `Ready=True` with early failure detection (CrashLoopBackOff, ImagePullBackOff, etc.)
-2. **Route readiness** — HTTP health check against the RHDH route, closing the gap between pod readiness and the OpenShift Router actually serving traffic
+2. **App readiness** — Requests the RHDH route until it answers with the app shell (`<div id="root">`), closing the gap between pod readiness and the OpenShift Router actually serving the app
 
 ```typescript
-// Default timeout: 500 seconds (~8 minutes)
+// No deadline of its own: bounded by the running test's timeout,
+// which deploy() sets (600s by default), like a Playwright locator
 await deployment.waitUntilReady();
 
-// Custom timeout
+// Own deadline in seconds, e.g. outside a Playwright test
 await deployment.waitUntilReady(600); // 10 minutes
 ```
 

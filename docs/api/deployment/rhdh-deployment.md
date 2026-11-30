@@ -107,17 +107,18 @@ async waitUntilReady(timeout?: number): Promise<void>
 
 Wait for RHDH deployment to be ready. Performs two checks:
 
-1. **Pod readiness** — Waits for all pods to have `Ready=True`, with early failure detection for `CrashLoopBackOff`, `ImagePullBackOff`, etc.
-2. **Route readiness** — HTTP health check against the RHDH route URL using Playwright's `request.newContext({ ignoreHTTPSErrors: true })`. This closes the gap between pod `Ready=True` and the OpenShift Router/HAProxy actually serving traffic.
+1. **Pod readiness** — Waits for all pods to have `Ready=True`, with early failure detection for `CrashLoopBackOff`, `ImagePullBackOff`, etc. Throttled image pulls are waited out.
+2. **App readiness** — Requests the RHDH route URL using Playwright's `request.newContext({ ignoreHTTPSErrors: true })` until it answers with the app shell (the `<div id="root">` element Backstage mounts into). This closes the gap between pod `Ready=True` and the OpenShift Router/HAProxy actually serving the app.
 
-The remaining timeout after pod readiness is used for the route check (minimum 30 seconds).
+Without a timeout, the wait has no deadline of its own: like a Playwright locator, it is bounded by the running test's timeout, which `deploy()` sets. A slow image pull then uses whatever that budget has left. With a timeout, the remaining time after pod readiness is used for the route check (minimum 30 seconds).
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `timeout` | `number` | `500` | Timeout in seconds |
+| `timeout` | `number` | none | Optional deadline in seconds. Pass one when calling outside a Playwright test, or with `deploy({ timeout: 0 })`, which leaves the wait unbounded. |
 
 ```typescript
-await rhdh.waitUntilReady(600); // 10 minutes
+await rhdh.waitUntilReady(); // bounded by the test timeout
+await rhdh.waitUntilReady(600); // own 10-minute deadline
 ```
 
 ### `rolloutRestart()`

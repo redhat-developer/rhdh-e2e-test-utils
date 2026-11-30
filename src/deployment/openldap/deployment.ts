@@ -91,15 +91,17 @@ export class OpenLDAPHelper {
     process.env.LDAP_GROUPS_DN = bind.groupsDn;
   }
 
-  async waitUntilReady(timeout = 300): Promise<void> {
+  /**
+   * Wait for OpenLDAP to be ready, for as long as its pod makes progress. Pass a
+   * timeout in seconds to replace the 30-minute backstop with your own deadline.
+   */
+  async waitUntilReady(timeout?: number): Promise<void> {
     const { namespace, releaseName } = this.deploymentConfig;
     this._log("Waiting for OpenLDAP pods...");
     const labelSelector = `app.kubernetes.io/name=openldap,app.kubernetes.io/instance=${releaseName}`;
-    await this.k8sClient.waitForPodsWithFailureDetection(
-      namespace,
-      labelSelector,
-      timeout,
-    );
+    await this.k8sClient.waitForPodsReady(namespace, labelSelector, {
+      maxSeconds: timeout,
+    });
   }
 
   async teardown(): Promise<void> {

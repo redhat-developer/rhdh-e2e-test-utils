@@ -98,10 +98,10 @@ Deploy RHDH to the cluster:
 await deployment.deploy();
 ```
 
-The `deploy()` method accepts an optional `{ timeout }` parameter to control the Playwright test timeout during deployment. By default, it sets the timeout to 600 seconds (10 minutes).
+The `deploy()` method accepts an optional `{ timeout }` parameter to control the Playwright test timeout during deployment. You rarely need it: a deployment that gets stuck fails on its own once its pods stop making progress (see `waitUntilReady()` below). The default, 40 minutes (the pod wait's 30-minute backstop plus room for install and the route check), only bounds one that keeps progressing.
 
 ```typescript
-// Default (600s)
+// Default: fails when the pods stop making progress, 40-minute backstop
 await rhdh.deploy();
 
 // Custom timeout (15 minutes)
@@ -151,14 +151,14 @@ Any other value will throw an error during deployment.
 
 Wait for the RHDH deployment to be ready. Performs two-phase readiness check:
 
-1. **Pod readiness** — Waits for all pods to have `Ready=True` with early failure detection (CrashLoopBackOff, ImagePullBackOff, etc.)
-2. **Route readiness** — HTTP health check against the RHDH route, closing the gap between pod readiness and the OpenShift Router actually serving traffic
+1. **Pod readiness** — Waits for all pods to have `Ready=True` for as long as they make progress. Unrecoverable states (CrashLoopBackOff, a missing image, a failed init container) fail at once; pods that stop moving fail after 5 minutes without progress, with the stuck container and its reason in the error. A slow or throttled image pull is waited out.
+2. **App readiness** — Requests the RHDH route until it answers with the app shell (`<div id="root">`), closing the gap between pod readiness and the OpenShift Router actually serving the app
 
 ```typescript
-// Default timeout: 500 seconds (~8 minutes)
+// Fails after 5 minutes without progress, with a 30-minute backstop
 await deployment.waitUntilReady();
 
-// Custom timeout
+// Replace the 30-minute backstop with your own deadline, in seconds
 await deployment.waitUntilReady(600); // 10 minutes
 ```
 

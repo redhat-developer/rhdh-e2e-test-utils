@@ -97,9 +97,32 @@ const domain = await k8sClient.getClusterIngressDomain();
 
 ## Pod Operations
 
+### `waitForPodsReady(namespace, labelSelector, options?)`
+
+Wait for pods to be ready for as long as they make progress, instead of for a fixed time. This is what `RHDHDeployment`, `KeycloakHelper` and `OpenLDAPHelper` use.
+
+```typescript
+await k8sClient.waitForPodsReady("my-namespace", "app.kubernetes.io/instance=my-app", {
+  stallSeconds: 300, // time without progress before failing, > 0 (default: 300)
+  maxSeconds: 1800, // backstop deadline on top (default: 1800)
+  pollIntervalMs: 5000, // default: 5000
+});
+```
+
+Progress is any of:
+- a container changing state (created, started, ready, restarted), or a pod getting scheduled
+- new log output from a container that is running but not ready yet (a booting backend, an init container installing plugins)
+- a new `Scheduled`, `Pulled`, `Created` or `Started` event for one of the pods
+
+Time spent waiting on the kubelet does not count toward a stall: an image downloading (the pod's latest pull event is `Pulling`), or a throttled pull (`pull QPS exceeded`, a registry 429) backing off before its next retry. A large, slow or throttled pull is therefore waited out. Polls that cannot reach the Kubernetes API do count, so expired credentials fail the wait. When reading events or a container's log fails, the last successful read is reused, so a flaky read is not mistaken for progress; without permission to list events, download time is no longer recognised and counts toward a stall. Repeated `BackOff`, `Unhealthy` and `FailedScheduling` events are not progress. Events are matched to pods by UID, so a StatefulSet pod does not inherit the events of its predecessor of the same name.
+
+`maxSeconds` is a backstop for pods that keep showing progress without finishing: a container stuck in a loop that keeps logging, or a pull that never reports an outcome. Healthy deployments, however slow, finish well before it.
+
+When the pods stall, the method prints pod status and logs and throws `No progress for pods (…) in 300s:` followed by each container that is not ready and why, e.g. `rhdh-abc/backstage-backend running, not ready`, `rhdh-abc not scheduled: 0/5 nodes are available` or `no pods match the selector`. The unrecoverable states below still fail at once.
+
 ### `waitForPodsWithFailureDetection(namespace, labelSelector, timeout?, pollInterval?)`
 
-Wait for pods to be ready with early failure detection. Unlike `oc rollout status`, this method detects unrecoverable failure states (CrashLoopBackOff, ImagePullBackOff, etc.) within seconds and fails fast with container logs:
+Wait for pods to be ready with early failure detection and a fixed deadline, without progress tracking. Kept for existing callers; prefer `waitForPodsReady()`. Unlike `oc rollout status`, this method detects unrecoverable failure states (CrashLoopBackOff, ImagePullBackOff, etc.) within seconds and fails fast with container logs:
 
 ```typescript
 await k8sClient.waitForPodsWithFailureDetection(
@@ -112,7 +135,7 @@ await k8sClient.waitForPodsWithFailureDetection(
 
 **Detected failure states:**
 - `CrashLoopBackOff` - container keeps crashing
-- `ImagePullBackOff` / `ErrImagePull` - can't pull image. Throttled pulls are not treated as failures, because the kubelet retries them: the method logs the throttled container once and keeps waiting until the timeout. Throttling means `pull QPS exceeded` (the node's kubelet pull limit) or a registry rate limit (`too many requests to registry` on CRI-O, `429 Too Many Requests` on containerd, `toomanyrequests`). `ImagePullBackOff` carries the pull error only on Kubernetes 1.32 and later; on older clusters a throttled pull still fails fast once it reaches back-off
+- `ImagePullBackOff` / `ErrImagePull` - can't pull image. Throttled pulls are not treated as failures, because the kubelet retries them: the method logs the throttled container once and keeps waiting. Throttling means `pull QPS exceeded` (the node's kubelet pull limit) or a registry rate limit (`too many requests to registry` on CRI-O, `429 Too Many Requests` on containerd, `toomanyrequests`). `ImagePullBackOff` carries the pull error only on Kubernetes 1.32 and later; on older clusters a throttled pull still fails fast once it reaches back-off
 - `CreateContainerConfigError` - config issues (missing secrets, etc.)
 - `Init:*` variants - init container failures
 

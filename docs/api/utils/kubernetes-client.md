@@ -88,6 +88,35 @@ async scaleDeployment(
 async restartDeployment(namespace: string, name: string): Promise<void>
 ```
 
+### Pods
+
+#### `waitForPodsReady()`
+```typescript
+async waitForPodsReady(
+  namespace: string,
+  labelSelector: string,
+  options?: {
+    stallSeconds?: number; // default: 300
+    maxSeconds?: number; // default: 1800 (backstop)
+    pollIntervalMs?: number; // default: 5000
+  }
+): Promise<void>
+```
+
+Waits for as long as the pods make progress; fails fast on unrecoverable states, after `stallSeconds` without progress, or at the `maxSeconds` backstop. See the [guide](/guide/utilities/kubernetes-client#waitforpodsready-namespace-labelselector-options) for what counts as progress.
+
+#### `waitForPodsWithFailureDetection()`
+```typescript
+async waitForPodsWithFailureDetection(
+  namespace: string,
+  labelSelector: string,
+  timeoutSeconds?: number, // default: 500
+  pollIntervalMs?: number // default: 5000
+): Promise<void>
+```
+
+Fixed-deadline wait without progress tracking, kept for existing callers.
+
 ## Example
 
 ```typescript

@@ -349,28 +349,18 @@ If `beforeAll` performs slow setup (deployment, external services), increase the
 - `test.setTimeout(...)` inside a test increases the **timeout for that test**.
 - The Playwright config `timeout` is the **default per-test timeout**.
 
-### Increase `beforeAll` Timeout
+### Slow Deployments
+
+You do not need to raise a timeout for a slow deployment. `rhdh.deploy()` waits for as long as the pods make progress (an image downloading, init containers installing plugins, the backend booting) and fails only when they stop moving for 5 minutes or reach an unrecoverable state, naming the container it is stuck on. Its test timeout (40 minutes) is only a backstop.
 
 ```typescript
 test.beforeAll(async ({ rhdh }) => {
-  test.setTimeout(10 * 60 * 1000); // 10 minutes
   await rhdh.configure({ auth: "keycloak" });
   await rhdh.deploy();
 });
 ```
 
-### Extend RHDH Readiness Wait
-
-```typescript
-test.beforeAll(async ({ rhdh }) => {
-  test.setTimeout(10 * 60 * 1000);
-  await rhdh.configure({ auth: "keycloak" });
-  await rhdh.deploy();
-  await rhdh.waitUntilReady(600); // seconds
-});
-```
-
-Note: `rhdh.deploy()` already increases the test timeout (600s / 10 minutes). If your setup does more work before deploy, set a higher timeout in `beforeAll`.
+If your `beforeAll` does long work before `deploy()`, such as deploying an external service, give that its own readiness check rather than a bigger timeout: `rhdh.k8sClient.waitForPodsReady(namespace, labelSelector)` applies the same progress rule to any pods.
 
 ## Error Handling Patterns
 

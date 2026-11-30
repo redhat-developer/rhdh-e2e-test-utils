@@ -247,10 +247,11 @@ await keycloak.teardown();
 
 ### `waitUntilReady(timeout?)`
 
-Wait for Keycloak to be ready:
+Wait for Keycloak to be ready, for as long as its pods make progress; it fails once they stop moving for 5 minutes:
 
 ```typescript
-await keycloak.waitUntilReady(500); // default: 500 seconds (~8 minutes)
+await keycloak.waitUntilReady(); // as long as the pods make progress
+await keycloak.waitUntilReady(900); // and at most 15 minutes
 ```
 
 ## Properties

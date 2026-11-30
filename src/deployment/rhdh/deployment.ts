@@ -16,6 +16,8 @@ import {
 } from "../../utils/plugin-metadata.js";
 import { envsubst } from "../../utils/common.js";
 import { runOnce } from "../../playwright/run-once.js";
+import { routeCheckTimeoutMs, servesApp } from "./readiness.js";
+import { DEFAULT_MAX_WAIT_SECONDS } from "../../utils/pod-progress.js";
 import cloneDeepWith from "lodash.clonedeepwith";
 import fs from "fs-extra";
 import {
@@ -30,6 +32,18 @@ import type {
   DeploymentMethod,
 } from "./types.js";
 
+/** Room in the deploy budget for the steps around the pod wait: install, then the route. */
+const DEPLOY_STEPS_MARGIN_SECONDS = 10 * 60;
+
+/**
+ * Backstop test timeout for `deploy()`. A stuck deployment fails sooner, when its pods
+ * stop making progress. It sits above the pod wait's own backstop, so a wait that runs
+ * that long fails with the pod wait's error, which names the pods, not a bare test
+ * timeout.
+ */
+const DEPLOY_TEST_TIMEOUT_MS =
+  (DEFAULT_MAX_WAIT_SECONDS + DEPLOY_STEPS_MARGIN_SECONDS) * 1000;
+
 export class RHDHDeployment {
   public k8sClient = new KubernetesClientHelper();
   public rhdhUrl: string;
@@ -41,8 +55,10 @@ export class RHDHDeployment {
   }
 
   async deploy(options?: { timeout?: number | null }): Promise<void> {
-    // Default 600s, custom number to override, null to skip and let consumer control the timeout
-    const timeout = options?.timeout === undefined ? 600_000 : options.timeout;
+    // The readiness wait fails on its own once the pods stop making progress; this test
+    // timeout is only the backstop. A custom number overrides it, null leaves it to the consumer.
+    const timeout =
+      options?.timeout === undefined ? DEPLOY_TEST_TIMEOUT_MS : options.timeout;
     if (timeout !== null) {
       test.setTimeout(timeout);
     }
@@ -399,17 +415,26 @@ export class RHDHDeployment {
     await $`oc scale deployment -l ${this._deploymentLabelSelector} --replicas=1 -n ${namespace}`;
   }
 
-  async waitUntilReady(timeout: number = 500): Promise<void> {
+  /**
+   * Waits until RHDH serves its app: every pod `Ready`, then the route answering with
+   * the app shell.
+   *
+   * Without `timeout` the pod wait has no fixed deadline short of its 30-minute
+   * backstop: it lasts as long as the pods make progress (see `KubernetesClientHelper.waitForPodsReady`), so a slow or
+   * throttled image pull is waited out while a deployment that stops moving fails
+   * within minutes, naming the container it is stuck on. Unrecoverable states (crash
+   * loop, missing image) still fail at once. A timeout in seconds replaces the
+   * 30-minute backstop of the pod wait with your own deadline.
+   */
+  async waitUntilReady(timeout?: number): Promise<void> {
     const namespace = this.deploymentConfig.namespace;
     const labelSelector = this._labelSelector;
     const startTime = Date.now();
 
     try {
-      await this.k8sClient.waitForPodsWithFailureDetection(
-        namespace,
-        labelSelector,
-        timeout,
-      );
+      await this.k8sClient.waitForPodsReady(namespace, labelSelector, {
+        maxSeconds: timeout,
+      });
     } catch (error) {
       throw new Error(
         `RHDH deployment failed in ${namespace}: ${error instanceof Error ? error.message : error}`,
@@ -417,14 +442,22 @@ export class RHDHDeployment {
       );
     }
 
-    // Use remaining timeout for route readiness check
-    const remaining = timeout * 1000 - (Date.now() - startTime);
+    // Pod Ready=True comes before the router serves traffic; wait for the app itself.
     await expect(async () => {
       const context = await request.newContext({ ignoreHTTPSErrors: true });
-      const response = await context.get(this.rhdhUrl);
-      await context.dispose();
-      expect(response.ok()).toBeTruthy();
-    }).toPass({ timeout: Math.max(remaining, 30_000), intervals: [5_000] });
+      try {
+        const response = await context.get(this.rhdhUrl);
+        expect(
+          servesApp(response.ok(), await response.text()),
+          `${this.rhdhUrl} responded ${response.status()} without the RHDH app`,
+        ).toBe(true);
+      } finally {
+        await context.dispose();
+      }
+    }).toPass({
+      timeout: routeCheckTimeoutMs(timeout, Date.now() - startTime),
+      intervals: [5_000],
+    });
     this._log(`RHDH is ready in ${namespace}`);
   }
 

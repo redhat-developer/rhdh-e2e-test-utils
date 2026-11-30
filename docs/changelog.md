@@ -2,7 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.9] - Current
+## [2.2.10] - Current
+
+### Changed
+
+- Deployment waits now fail when the pods stop making progress, not after a fixed time. The new `KubernetesClientHelper.waitForPodsReady()` keeps waiting while a container changes state, a starting container writes new log output, or a `Scheduled` / `Pulled` / `Created` / `Started` event arrives, and does not count time spent waiting on the kubelet (an image downloading, a throttled pull backing off). Polls that cannot reach the API count toward a stall. A 30-minute backstop bounds a wait that keeps progressing without finishing. After 5 minutes without progress it fails with each stuck container and its reason (`… running, not ready`, `… not scheduled: 0/5 nodes are available`, `no pods match the selector`). Unrecoverable states still fail at once. `RHDHDeployment.waitUntilReady()`, `KeycloakHelper.waitUntilReady()` and `OpenLDAPHelper.waitUntilReady()` use it and no longer have fixed defaults (500s, 500s, 300s); an explicit timeout replaces the backstop. `waitForPodsWithFailureDetection()` keeps its behaviour.
+- `RHDHDeployment.deploy()` sets a 40-minute test timeout instead of 10 minutes: the pod wait's 30-minute backstop plus room for install and the route check, so a wait that long fails with the pod wait's error. A stuck deployment fails sooner, on the progress check.
+- The RHDH route check now waits for the app shell (`<div id="root">`) in the response, not only a 2xx status, and gets 2 minutes once the pods are Ready.
+
+## [2.2.9]
 
 ### Fixed
 

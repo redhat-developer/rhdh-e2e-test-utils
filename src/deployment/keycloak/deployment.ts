@@ -681,15 +681,16 @@ export class KeycloakHelper {
   }
 
   /**
-   * Wait for Keycloak to be ready
+   * Wait for Keycloak to be ready, for as long as its pods make progress. Pass a
+   * timeout in seconds to replace the 30-minute backstop with your own deadline.
    */
-  async waitUntilReady(timeout: number = 500): Promise<void> {
+  async waitUntilReady(timeout?: number): Promise<void> {
     this._log(`Waiting for Keycloak to be ready...`);
     const labelSelector = `app.kubernetes.io/instance=${this.deploymentConfig.releaseName}`;
-    await this.k8sClient.waitForPodsWithFailureDetection(
+    await this.k8sClient.waitForPodsReady(
       this.deploymentConfig.namespace,
       labelSelector,
-      timeout,
+      { maxSeconds: timeout },
     );
   }
 

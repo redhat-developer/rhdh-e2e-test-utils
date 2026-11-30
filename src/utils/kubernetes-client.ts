@@ -3,21 +3,23 @@ import * as k8s from "@kubernetes/client-node";
 import * as fs from "fs";
 import * as path from "path";
 import * as yaml from "js-yaml";
+import {
+  DEFAULT_MAX_WAIT_SECONDS,
+  DEFAULT_STALL_SECONDS,
+  IMAGE_PULL_REASONS,
+  StallTracker,
+  allContainerStatuses,
+  describeNotReady,
+  isPodReady,
+  isTransientImagePullFailure,
+  type ProgressSample,
+} from "./pod-progress.js";
 
-/**
- * Waiting messages of an image-pull failure that the kubelet retries on its
- * own. They report throttling, not a bad reference, so the pull succeeds once
- * the limit clears.
- *
- * - `pull QPS exceeded`: the node's kubelet `registryPullQPS` limit, hit when
- *   many deployments start on one node at once.
- * - A registry rate limit (HTTP 429), worded per runtime and registry:
- *   `too many requests to registry` (CRI-O, used by OpenShift),
- *   `429 Too Many Requests` (containerd), `toomanyrequests` (registry error code).
- */
-const TRANSIENT_IMAGE_PULL_MESSAGE = /pull QPS exceeded|too ?many ?requests/i;
-
-const IMAGE_PULL_REASONS = new Set(["ImagePullBackOff", "ErrImagePull"]);
+/** The last event list and log lines a progress sample read successfully. */
+type ProgressReads = {
+  events: k8s.CoreV1Event[];
+  logTails: Map<string, string>;
+};
 
 /**
  * Waiting reasons that indicate a container will not recover without
@@ -32,22 +34,6 @@ const UNRECOVERABLE_WAITING_REASONS = new Set([
   "CreateContainerConfigError",
   "CreateContainerError",
 ]);
-
-/**
- * Whether a container waiting state is an image-pull failure the kubelet will
- * recover from. `ErrImagePull` carries the pull error in its message. Since
- * Kubernetes 1.32 `ImagePullBackOff` carries it too; on older clusters the
- * back-off message names only the image, so it is not classified as transient
- * and still fails fast.
- */
-function isTransientImagePullFailure(
-  waiting: k8s.V1ContainerStateWaiting | undefined,
-): boolean {
-  if (!waiting?.reason || !IMAGE_PULL_REASONS.has(waiting.reason)) {
-    return false;
-  }
-  return TRANSIENT_IMAGE_PULL_MESSAGE.test(waiting.message ?? "");
-}
 
 /**
  * Whether a container waiting state should abort a readiness wait: an
@@ -625,12 +611,13 @@ class KubernetesClientHelper {
   }
 
   /**
-   * Wait for pods matching a label selector to be ready, with early failure detection.
-   * Fails fast when it detects unrecoverable states like CrashLoopBackOff.
+   * Wait for pods matching a label selector to be ready, with early failure detection
+   * and a fixed deadline. Prefer {@link waitForPodsReady}, which fails when the pods
+   * stop making progress instead.
    *
    * @param namespace - Namespace to watch
    * @param labelSelector - Label selector (e.g., "app=myapp")
-   * @param timeoutSeconds - Maximum time to wait (default: 300)
+   * @param timeoutSeconds - Maximum time to wait (default: 500)
    * @param pollIntervalMs - How often to check pod status (default: 5000)
    */
   async waitForPodsWithFailureDetection(
@@ -639,18 +626,58 @@ class KubernetesClientHelper {
     timeoutSeconds: number = 500,
     pollIntervalMs: number = 5000,
   ): Promise<void> {
+    await this.waitForPodsReady(namespace, labelSelector, {
+      maxSeconds: timeoutSeconds,
+      stallSeconds: Infinity,
+      pollIntervalMs,
+    });
+  }
+
+  /**
+   * Wait for pods matching a label selector to be ready, for as long as they make
+   * progress. Fails fast on unrecoverable states (crash loop, missing image, failed
+   * init container), and fails when nothing has moved for `stallSeconds`: no container
+   * state change, no new log output from a starting container, no new Scheduled /
+   * Pulled / Created / Started event. Waiting on the kubelet (an image downloading, or
+   * a throttled pull backing off before its retry) does not count as a stall; polls
+   * that cannot reach the API do.
+   *
+   * @param namespace - Namespace to watch
+   * @param labelSelector - Label selector (e.g., "app=myapp")
+   * @param options.stallSeconds - Time without progress before failing (default: 300)
+   * @param options.maxSeconds - Hard deadline on top, a backstop for pods that keep
+   *   showing progress without finishing (default: 1800)
+   * @param options.pollIntervalMs - How often to sample the pods (default: 5000)
+   */
+  async waitForPodsReady(
+    namespace: string,
+    labelSelector: string,
+    options: {
+      stallSeconds?: number;
+      maxSeconds?: number;
+      pollIntervalMs?: number;
+    } = {},
+  ): Promise<void> {
+    const {
+      stallSeconds = DEFAULT_STALL_SECONDS,
+      maxSeconds = DEFAULT_MAX_WAIT_SECONDS,
+      pollIntervalMs = 5000,
+    } = options;
     const startTime = Date.now();
-    const timeoutMs = timeoutSeconds * 1000;
+    const stall = new StallTracker(stallSeconds * 1000);
+    const trackProgress = Number.isFinite(stallSeconds);
+    // The last good reads, reused when one fails: a flaky read must not look like progress.
+    const lastReads: ProgressReads = { events: [], logTails: new Map() };
 
     console.log(
       `[K8sHelper] Waiting for pods (${labelSelector}) in ${namespace}...`,
     );
 
     // Throttled pulls are waited out, not failed; log each once so a later
-    // timeout still shows that the pull was being throttled.
+    // failure still shows that the pull was being throttled.
     const throttledPulls = new Set<string>();
 
-    while (Date.now() - startTime < timeoutMs) {
+    while (Date.now() - startTime < maxSeconds * 1000) {
       let pods: k8s.V1Pod[];
       try {
         pods = (
@@ -658,11 +685,12 @@ class KubernetesClientHelper {
         ).items;
       } catch (err) {
         console.log(`[K8sHelper] API error, retrying: ${err}`);
-        await new Promise((r) => setTimeout(r, pollIntervalMs));
-        continue;
-      }
-
-      if (pods.length === 0) {
+        if (trackProgress && stall.sampleFailed(Date.now())) {
+          throw new Error(
+            `No progress for pods (${labelSelector}) in ${stallSeconds}s: the Kubernetes API kept failing (${err})`,
+            { cause: err },
+          );
+        }
         await new Promise((r) => setTimeout(r, pollIntervalMs));
         continue;
       }
@@ -685,10 +713,7 @@ class KubernetesClientHelper {
           throw new Error(`Pod ${podName} failed: ${failure.reason}`);
         }
 
-        for (const cs of [
-          ...(pod.status?.initContainerStatuses ?? []),
-          ...(pod.status?.containerStatuses ?? []),
-        ]) {
+        for (const cs of allContainerStatuses(pod)) {
           const containerId = `${podName}/${cs.name}`;
           if (
             isTransientImagePullFailure(cs.state?.waiting) &&
@@ -702,17 +727,30 @@ class KubernetesClientHelper {
         }
       }
 
-      // Check if all pods are ready
-      const allReady = pods.every((pod) => {
-        const ready = pod.status?.conditions?.find((c) => c.type === "Ready");
-        return ready?.status === "True";
-      });
+      const allReady = pods.length > 0 && pods.every(isPodReady);
 
       if (allReady) {
         console.log(
           `[K8sHelper] All ${pods.length} pod(s) ready in ${namespace}`,
         );
         return;
+      }
+
+      if (
+        trackProgress &&
+        stall.observe(
+          await this._sampleProgress(namespace, pods, lastReads),
+          Date.now(),
+        )
+      ) {
+        await this._printPodDiagnostics(
+          namespace,
+          labelSelector,
+          "no progress",
+        );
+        throw new Error(
+          `No progress for pods (${labelSelector}) in ${stallSeconds}s: ${describeNotReady(pods)}`,
+        );
       }
 
       // Log pod status every 20 seconds
@@ -728,8 +766,66 @@ class KubernetesClientHelper {
       await new Promise((r) => setTimeout(r, pollIntervalMs));
     }
 
-    // Timeout reached - print diagnostics to stdio before throwing
-    console.log(`\n[K8sHelper] ═══ Pod Diagnostics (timeout reached) ═══`);
+    await this._printPodDiagnostics(
+      namespace,
+      labelSelector,
+      "timeout reached",
+    );
+    throw new Error(
+      `Timeout waiting for pods (${labelSelector}) after ${maxSeconds}s`,
+    );
+  }
+
+  /**
+   * Pods, their events, and the last log line of each container still starting. A read
+   * that fails reuses `lastReads`, which this updates on every read that succeeds.
+   */
+  private async _sampleProgress(
+    namespace: string,
+    pods: k8s.V1Pod[],
+    lastReads: ProgressReads,
+  ): Promise<ProgressSample> {
+    try {
+      lastReads.events = (
+        await this._k8sApi.listNamespacedEvent({
+          namespace,
+          fieldSelector: "involvedObject.kind=Pod",
+        })
+      ).items;
+    } catch {
+      // Keep the previous events; state changes and logs still count as progress.
+    }
+    const logTails = new Map<string, string>();
+    for (const pod of pods) {
+      const name = pod.metadata?.name;
+      if (!name) continue;
+      for (const cs of allContainerStatuses(pod)) {
+        if (!cs.state?.running || cs.ready) continue;
+        try {
+          const log = await this._k8sApi.readNamespacedPodLog({
+            name,
+            namespace,
+            container: cs.name,
+            tailLines: 1,
+          });
+          logTails.set(`${name}/${cs.name}`, String(log).trim());
+        } catch {
+          const previous = lastReads.logTails.get(`${name}/${cs.name}`);
+          if (previous !== undefined)
+            logTails.set(`${name}/${cs.name}`, previous);
+        }
+      }
+    }
+    lastReads.logTails = logTails;
+    return { pods, events: lastReads.events, logTails };
+  }
+
+  private async _printPodDiagnostics(
+    namespace: string,
+    labelSelector: string,
+    reason: string,
+  ): Promise<void> {
+    console.log(`\n[K8sHelper] ═══ Pod Diagnostics (${reason}) ═══`);
     try {
       console.log(`\n[K8sHelper] ─── Pod Status ───`);
       await $`oc get pods -n ${namespace} -l ${labelSelector} -o wide`;
@@ -740,10 +836,6 @@ class KubernetesClientHelper {
       // Ignore errors from diagnostic commands
     }
     console.log(`\n[K8sHelper] ═══ End Pod Diagnostics ═══\n`);
-
-    throw new Error(
-      `Timeout waiting for pods (${labelSelector}) after ${timeoutSeconds}s`,
-    );
   }
 
   /**

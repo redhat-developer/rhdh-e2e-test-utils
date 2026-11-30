@@ -6,8 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- `RHDHDeployment.waitUntilReady()` no longer has a 500s deadline of its own. Called without a timeout, as `deploy()` does, it is bounded by the running Playwright test's timeout (600s from `deploy()` by default, or `deploy({ timeout })`), the way a locator is. A deployment whose image pull is throttled for minutes now uses the rest of that budget instead of failing at the shorter, separate clock. Pass a timeout in seconds to keep a deadline, for example outside a Playwright test.
-- The route check now waits for the RHDH app shell (`<div id="root">`) in the response, not only a 2xx status.
+- Deployment waits now fail when the pods stop making progress, not after a fixed time. The new `KubernetesClientHelper.waitForPodsReady()` keeps waiting while a container changes state, a starting container writes new log output, or a `Scheduled` / `Pulled` / `Created` / `Started` event arrives, and does not count time spent downloading an image. After 5 minutes without progress it fails with each stuck container and its reason (`… waiting ImagePullBackOff: pull QPS exceeded`, `… not scheduled: 0/5 nodes are available`). Unrecoverable states still fail at once. `RHDHDeployment.waitUntilReady()`, `KeycloakHelper.waitUntilReady()` and `OpenLDAPHelper.waitUntilReady()` use it and no longer have fixed defaults (500s, 500s, 300s); an explicit timeout still adds a hard deadline. `waitForPodsWithFailureDetection()` is unchanged.
+- `RHDHDeployment.deploy()` sets a 30-minute test timeout instead of 10 minutes. It is a backstop for a deployment that keeps progressing; a stuck one fails sooner, on the progress check.
+- The RHDH route check now waits for the app shell (`<div id="root">`) in the response, not only a 2xx status, and gets 2 minutes once the pods are Ready.
 
 ## [2.2.9]
 

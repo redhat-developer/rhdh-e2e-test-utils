@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
+import type * as k8s from "@kubernetes/client-node";
 import {
+  KubernetesClientHelper,
   isTransientImagePullFailure,
   isUnrecoverableWaitingState,
 } from "./kubernetes-client.js";
@@ -128,5 +130,84 @@ describe("isUnrecoverableWaitingState", () => {
 
   it("keeps waiting without a waiting state", () => {
     assert.strictEqual(isUnrecoverableWaitingState(undefined), false);
+  });
+});
+
+describe("waitForPodsReady", () => {
+  type Pod = k8s.V1Pod;
+
+  const stuckPod: Pod = {
+    metadata: { name: "rhdh-abc" },
+    status: {
+      phase: "Pending",
+      conditions: [{ type: "Ready", status: "False" }],
+      containerStatuses: [
+        {
+          name: "backstage-backend",
+          image: IMAGE,
+          imageID: "",
+          ready: false,
+          restartCount: 0,
+          state: {
+            waiting: {
+              reason: "ImagePullBackOff",
+              message: `Back-off pulling image "${IMAGE}": ErrImagePull: pull QPS exceeded`,
+            },
+          },
+        },
+      ],
+    },
+  };
+  const readyPod: Pod = {
+    metadata: { name: "rhdh-abc" },
+    status: {
+      phase: "Running",
+      conditions: [{ type: "Ready", status: "True" }],
+    },
+  };
+
+  /** A helper whose API answers each listNamespacedPod with the next pod list. */
+  function helperWith(podLists: Pod[][]) {
+    const calls = { pods: 0, events: 0 };
+    const helper = Object.create(
+      KubernetesClientHelper.prototype,
+    ) as KubernetesClientHelper;
+    // The private API client, replaced with a fake: no cluster is needed.
+    Reflect.set(helper, "_k8sApi", {
+      listNamespacedPod: async () => ({
+        items: podLists[Math.min(calls.pods++, podLists.length - 1)],
+      }),
+      listNamespacedEvent: async () => {
+        calls.events++;
+        return { items: [] };
+      },
+      readNamespacedPodLog: async () => "",
+    });
+    return { helper, calls };
+  }
+
+  it("fails on a stall, naming the stuck container and its reason", async () => {
+    const { helper } = helperWith([[stuckPod]]);
+    await assert.rejects(
+      helper.waitForPodsReady("ns", "app=rhdh", {
+        stallSeconds: 0.05,
+        pollIntervalMs: 10,
+      }),
+      /No progress for pods \(app=rhdh\) in 0\.05s: rhdh-abc\/backstage-backend waiting ImagePullBackOff: .*pull QPS exceeded/,
+    );
+  });
+
+  it("returns once the pods become ready", async () => {
+    const { helper } = helperWith([[stuckPod], [stuckPod], [readyPod]]);
+    await helper.waitForPodsReady("ns", "app=rhdh", { pollIntervalMs: 10 });
+  });
+
+  it("keeps the fixed deadline and skips progress tracking for the legacy wait", async () => {
+    const { helper, calls } = helperWith([[stuckPod]]);
+    await assert.rejects(
+      helper.waitForPodsWithFailureDetection("ns", "app=rhdh", 0.05, 10),
+      /Timeout waiting for pods \(app=rhdh\) after 0\.05s/,
+    );
+    assert.strictEqual(calls.events, 0);
   });
 });

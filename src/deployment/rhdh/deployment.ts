@@ -31,6 +31,12 @@ import type {
   DeploymentMethod,
 } from "./types.js";
 
+/**
+ * Backstop test timeout for `deploy()`. A stuck deployment fails sooner, when its pods
+ * stop making progress; this only bounds one that keeps progressing indefinitely.
+ */
+const DEPLOY_TEST_TIMEOUT_MS = 30 * 60 * 1000;
+
 export class RHDHDeployment {
   public k8sClient = new KubernetesClientHelper();
   public rhdhUrl: string;
@@ -42,8 +48,10 @@ export class RHDHDeployment {
   }
 
   async deploy(options?: { timeout?: number | null }): Promise<void> {
-    // Default 600s, custom number to override, null to skip and let consumer control the timeout
-    const timeout = options?.timeout === undefined ? 600_000 : options.timeout;
+    // The readiness wait fails on its own once the pods stop making progress; this test
+    // timeout is only the backstop. A custom number overrides it, null leaves it to the consumer.
+    const timeout =
+      options?.timeout === undefined ? DEPLOY_TEST_TIMEOUT_MS : options.timeout;
     if (timeout !== null) {
       test.setTimeout(timeout);
     }
@@ -402,13 +410,14 @@ export class RHDHDeployment {
 
   /**
    * Waits until RHDH serves its app: every pod `Ready`, then the route answering with
-   * the app shell. Unrecoverable pod states (crash loop, missing image) still fail fast.
+   * the app shell.
    *
-   * Without `timeout` there is no deadline of its own: like a Playwright locator, the
-   * wait is bounded by the running test's timeout, which `deploy()` sets (600s by
-   * default, or yours with `deploy({ timeout })`). A slow image pull then uses whatever
-   * that budget has left instead of failing at a second, shorter clock. Outside a
-   * Playwright test, pass a timeout in seconds.
+   * Without `timeout` there is no fixed deadline: the pod wait lasts as long as the pods
+   * make progress (see `KubernetesClientHelper.waitForPodsReady`), so a slow or
+   * throttled image pull is waited out while a deployment that stops moving fails
+   * within minutes, naming the container it is stuck on. Unrecoverable states (crash
+   * loop, missing image) still fail at once. Pass a timeout in seconds to add a hard
+   * deadline on top.
    */
   async waitUntilReady(timeout?: number): Promise<void> {
     const namespace = this.deploymentConfig.namespace;
@@ -416,11 +425,9 @@ export class RHDHDeployment {
     const startTime = Date.now();
 
     try {
-      await this.k8sClient.waitForPodsWithFailureDetection(
-        namespace,
-        labelSelector,
-        timeout ?? Infinity,
-      );
+      await this.k8sClient.waitForPodsReady(namespace, labelSelector, {
+        maxSeconds: timeout,
+      });
     } catch (error) {
       throw new Error(
         `RHDH deployment failed in ${namespace}: ${error instanceof Error ? error.message : error}`,

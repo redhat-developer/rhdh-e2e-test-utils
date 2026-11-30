@@ -3,6 +3,12 @@ import * as k8s from "@kubernetes/client-node";
 import * as fs from "fs";
 import * as path from "path";
 import * as yaml from "js-yaml";
+import {
+  DEFAULT_STALL_SECONDS,
+  StallTracker,
+  describeNotReady,
+  type ProgressSample,
+} from "./pod-progress.js";
 
 /**
  * Waiting messages of an image-pull failure that the kubelet retries on its
@@ -625,13 +631,13 @@ class KubernetesClientHelper {
   }
 
   /**
-   * Wait for pods matching a label selector to be ready, with early failure detection.
-   * Fails fast when it detects unrecoverable states like CrashLoopBackOff.
+   * Wait for pods matching a label selector to be ready, with early failure detection
+   * and a fixed deadline. Prefer {@link waitForPodsReady}, which fails when the pods
+   * stop making progress instead.
    *
    * @param namespace - Namespace to watch
    * @param labelSelector - Label selector (e.g., "app=myapp")
-   * @param timeoutSeconds - Maximum time to wait (default: 500). `Infinity` leaves the
-   *   bound to the caller, e.g. the running Playwright test's timeout.
+   * @param timeoutSeconds - Maximum time to wait (default: 500)
    * @param pollIntervalMs - How often to check pod status (default: 5000)
    */
   async waitForPodsWithFailureDetection(
@@ -640,30 +646,61 @@ class KubernetesClientHelper {
     timeoutSeconds: number = 500,
     pollIntervalMs: number = 5000,
   ): Promise<void> {
+    await this.waitForPodsReady(namespace, labelSelector, {
+      maxSeconds: timeoutSeconds,
+      stallSeconds: Infinity,
+      pollIntervalMs,
+    });
+  }
+
+  /**
+   * Wait for pods matching a label selector to be ready, for as long as they make
+   * progress. Fails fast on unrecoverable states (crash loop, missing image, failed
+   * init container), and fails when nothing has moved for `stallSeconds`: no container
+   * state change, no new log output from a starting container, no new Scheduled /
+   * Pulled / Created / Started event. Time spent downloading an image does not count
+   * as a stall; time spent backing off a throttled pull does.
+   *
+   * @param namespace - Namespace to watch
+   * @param labelSelector - Label selector (e.g., "app=myapp")
+   * @param options.stallSeconds - Time without progress before failing (default: 300)
+   * @param options.maxSeconds - Optional hard deadline on top (default: none)
+   * @param options.pollIntervalMs - How often to sample the pods (default: 5000)
+   */
+  async waitForPodsReady(
+    namespace: string,
+    labelSelector: string,
+    options: {
+      stallSeconds?: number;
+      maxSeconds?: number;
+      pollIntervalMs?: number;
+    } = {},
+  ): Promise<void> {
+    const {
+      stallSeconds = DEFAULT_STALL_SECONDS,
+      maxSeconds = Infinity,
+      pollIntervalMs = 5000,
+    } = options;
     const startTime = Date.now();
-    const timeoutMs = timeoutSeconds * 1000;
+    const stall = new StallTracker(stallSeconds * 1000);
+    const trackProgress = Number.isFinite(stallSeconds);
 
     console.log(
       `[K8sHelper] Waiting for pods (${labelSelector}) in ${namespace}...`,
     );
 
     // Throttled pulls are waited out, not failed; log each once so a later
-    // timeout still shows that the pull was being throttled.
+    // failure still shows that the pull was being throttled.
     const throttledPulls = new Set<string>();
+    let pods: k8s.V1Pod[];
 
-    while (Date.now() - startTime < timeoutMs) {
-      let pods: k8s.V1Pod[];
+    while (Date.now() - startTime < maxSeconds * 1000) {
       try {
         pods = (
           await this._k8sApi.listNamespacedPod({ namespace, labelSelector })
         ).items;
       } catch (err) {
         console.log(`[K8sHelper] API error, retrying: ${err}`);
-        await new Promise((r) => setTimeout(r, pollIntervalMs));
-        continue;
-      }
-
-      if (pods.length === 0) {
         await new Promise((r) => setTimeout(r, pollIntervalMs));
         continue;
       }
@@ -703,17 +740,32 @@ class KubernetesClientHelper {
         }
       }
 
-      // Check if all pods are ready
-      const allReady = pods.every((pod) => {
-        const ready = pod.status?.conditions?.find((c) => c.type === "Ready");
-        return ready?.status === "True";
-      });
+      const allReady =
+        pods.length > 0 &&
+        pods.every((pod) => {
+          const ready = pod.status?.conditions?.find((c) => c.type === "Ready");
+          return ready?.status === "True";
+        });
 
       if (allReady) {
         console.log(
           `[K8sHelper] All ${pods.length} pod(s) ready in ${namespace}`,
         );
         return;
+      }
+
+      if (
+        trackProgress &&
+        stall.observe(await this._sampleProgress(namespace, pods), Date.now())
+      ) {
+        await this._printPodDiagnostics(
+          namespace,
+          labelSelector,
+          "no progress",
+        );
+        throw new Error(
+          `No progress for pods (${labelSelector}) in ${stallSeconds}s: ${describeNotReady(pods)}`,
+        );
       }
 
       // Log pod status every 20 seconds
@@ -729,8 +781,63 @@ class KubernetesClientHelper {
       await new Promise((r) => setTimeout(r, pollIntervalMs));
     }
 
-    // Timeout reached - print diagnostics to stdio before throwing
-    console.log(`\n[K8sHelper] ═══ Pod Diagnostics (timeout reached) ═══`);
+    await this._printPodDiagnostics(
+      namespace,
+      labelSelector,
+      "timeout reached",
+    );
+    throw new Error(
+      `Timeout waiting for pods (${labelSelector}) after ${maxSeconds}s`,
+    );
+  }
+
+  /** Pods, their events, and the last log line of each container still starting. */
+  private async _sampleProgress(
+    namespace: string,
+    pods: k8s.V1Pod[],
+  ): Promise<ProgressSample> {
+    let events: k8s.CoreV1Event[] = [];
+    try {
+      events = (
+        await this._k8sApi.listNamespacedEvent({
+          namespace,
+          fieldSelector: "involvedObject.kind=Pod",
+        })
+      ).items;
+    } catch {
+      // Without events, state changes and logs still count as progress.
+    }
+    const logTails = new Map<string, string>();
+    for (const pod of pods) {
+      const name = pod.metadata?.name;
+      if (!name) continue;
+      for (const cs of [
+        ...(pod.status?.initContainerStatuses ?? []),
+        ...(pod.status?.containerStatuses ?? []),
+      ]) {
+        if (!cs.state?.running || cs.ready) continue;
+        try {
+          const log = await this._k8sApi.readNamespacedPodLog({
+            name,
+            namespace,
+            container: cs.name,
+            tailLines: 1,
+          });
+          logTails.set(`${name}/${cs.name}`, String(log).trim());
+        } catch {
+          // A container that cannot be read yet simply contributes no log progress.
+        }
+      }
+    }
+    return { pods, events, logTails };
+  }
+
+  private async _printPodDiagnostics(
+    namespace: string,
+    labelSelector: string,
+    why: string,
+  ): Promise<void> {
+    console.log(`\n[K8sHelper] ═══ Pod Diagnostics (${why}) ═══`);
     try {
       console.log(`\n[K8sHelper] ─── Pod Status ───`);
       await $`oc get pods -n ${namespace} -l ${labelSelector} -o wide`;
@@ -741,10 +848,6 @@ class KubernetesClientHelper {
       // Ignore errors from diagnostic commands
     }
     console.log(`\n[K8sHelper] ═══ End Pod Diagnostics ═══\n`);
-
-    throw new Error(
-      `Timeout waiting for pods (${labelSelector}) after ${timeoutSeconds}s`,
-    );
   }
 
   /**

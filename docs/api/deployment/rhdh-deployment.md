@@ -82,10 +82,10 @@ Deploy RHDH to the cluster. This:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `options.timeout` | `number \| null` | `600_000` | Playwright test timeout (ms) for the deployment. Pass a custom number to override, `0` for no timeout, or `null` to skip and let the consumer control the timeout. |
+| `options.timeout` | `number \| null` | `1_800_000` | Backstop Playwright test timeout (ms) for the deployment. A stuck deployment fails sooner, when its pods stop making progress (see `waitUntilReady()`); this only bounds one that keeps progressing. Pass a custom number to override, `0` for no timeout, or `null` to skip and let the consumer control the timeout. |
 
 ```typescript
-// Default (600s timeout)
+// Default: fails when the pods stop making progress, 30-minute backstop
 await rhdh.deploy();
 
 // Custom timeout (15 minutes)
@@ -107,18 +107,18 @@ async waitUntilReady(timeout?: number): Promise<void>
 
 Wait for RHDH deployment to be ready. Performs two checks:
 
-1. **Pod readiness** — Waits for all pods to have `Ready=True`, with early failure detection for `CrashLoopBackOff`, `ImagePullBackOff`, etc. Throttled image pulls are waited out.
+1. **Pod readiness** — Waits for all pods to have `Ready=True` for as long as they make progress (see [`waitForPodsReady()`](/guide/utilities/kubernetes-client#waitforpodsready-namespace-labelselector-options)). Unrecoverable states (`CrashLoopBackOff`, a missing image, a failed init container) fail at once; a deployment that stops moving fails after 5 minutes without progress, naming the container it is stuck on. A slow or throttled image pull is waited out.
 2. **App readiness** — Requests the RHDH route URL using Playwright's `request.newContext({ ignoreHTTPSErrors: true })` until it answers with the app shell (the `<div id="root">` element Backstage mounts into). This closes the gap between pod `Ready=True` and the OpenShift Router/HAProxy actually serving the app.
 
-Without a timeout, the wait has no deadline of its own: like a Playwright locator, it is bounded by the running test's timeout, which `deploy()` sets. A slow image pull then uses whatever that budget has left. With a timeout, the remaining time after pod readiness is used for the route check (minimum 30 seconds).
+Without a timeout there is no fixed deadline for the pods. Once they are Ready, the route gets 2 minutes to serve the app, which covers the router admitting the route. With a timeout, it becomes a hard deadline on top, and the route check gets what the pod wait left (minimum 30 seconds).
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `timeout` | `number` | none | Optional deadline in seconds. Pass one when calling outside a Playwright test, or with `deploy({ timeout: 0 })`, which leaves the wait unbounded. |
+| `timeout` | `number` | none | Optional hard deadline in seconds, on top of the progress check. |
 
 ```typescript
-await rhdh.waitUntilReady(); // bounded by the test timeout
-await rhdh.waitUntilReady(600); // own 10-minute deadline
+await rhdh.waitUntilReady(); // as long as the pods make progress
+await rhdh.waitUntilReady(600); // and at most 10 minutes
 ```
 
 ### `rolloutRestart()`

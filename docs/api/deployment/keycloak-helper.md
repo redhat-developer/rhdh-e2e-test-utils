@@ -229,7 +229,7 @@ Delete the Keycloak namespace.
 async waitUntilReady(timeout?: number): Promise<void>
 ```
 
-Wait for Keycloak StatefulSet to be ready.
+Wait for Keycloak StatefulSet to be ready, for as long as its pods make progress (see `KubernetesClientHelper.waitForPodsReady()`). An optional timeout in seconds adds a hard deadline on top.
 
 ## Example
 

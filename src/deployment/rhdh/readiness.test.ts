@@ -26,8 +26,8 @@ describe("servesApp", () => {
 });
 
 describe("routeCheckTimeoutMs", () => {
-  it("has no deadline of its own without an explicit timeout", () => {
-    assert.strictEqual(routeCheckTimeoutMs(undefined, 900_000), 0);
+  it("gives the router a fixed admission margin once pods are Ready", () => {
+    assert.strictEqual(routeCheckTimeoutMs(undefined, 900_000), 120_000);
   });
 
   it("gives the route check what the pod wait left", () => {

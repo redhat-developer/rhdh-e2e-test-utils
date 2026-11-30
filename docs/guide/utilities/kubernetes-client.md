@@ -97,9 +97,30 @@ const domain = await k8sClient.getClusterIngressDomain();
 
 ## Pod Operations
 
+### `waitForPodsReady(namespace, labelSelector, options?)`
+
+Wait for pods to be ready for as long as they make progress, instead of for a fixed time. This is what `RHDHDeployment`, `KeycloakHelper` and `OpenLDAPHelper` use.
+
+```typescript
+await k8sClient.waitForPodsReady("my-namespace", "app.kubernetes.io/instance=my-app", {
+  stallSeconds: 300, // time without progress before failing (default: 300)
+  maxSeconds: 900, // optional hard deadline on top (default: none)
+  pollIntervalMs: 5000, // default: 5000
+});
+```
+
+Progress is any of:
+- a container changing state (created, started, ready, restarted), or a pod getting scheduled
+- new log output from a container that is running but not ready yet (a booting backend, an init container installing plugins)
+- a new `Scheduled`, `Pulled`, `Created` or `Started` event for one of the pods
+
+Time spent downloading an image (the pod's latest pull event is `Pulling`) does not count toward a stall, so a large or slow pull is waited out. Time spent backing off a throttled pull does count, so a pull that keeps failing eventually fails the wait instead of hanging. Repeated `BackOff`, `Unhealthy` and `FailedScheduling` events are not progress.
+
+When the pods stall, the method prints pod status and logs and throws `No progress for pods (…) in 300s:` followed by each container that is not ready and why, e.g. `rhdh-abc/backstage-backend waiting ImagePullBackOff: pull QPS exceeded` or `rhdh-abc not scheduled: 0/5 nodes are available`. The unrecoverable states below still fail at once.
+
 ### `waitForPodsWithFailureDetection(namespace, labelSelector, timeout?, pollInterval?)`
 
-Wait for pods to be ready with early failure detection. Unlike `oc rollout status`, this method detects unrecoverable failure states (CrashLoopBackOff, ImagePullBackOff, etc.) within seconds and fails fast with container logs:
+Wait for pods to be ready with early failure detection and a fixed deadline, without progress tracking. Kept for existing callers; prefer `waitForPodsReady()`. Unlike `oc rollout status`, this method detects unrecoverable failure states (CrashLoopBackOff, ImagePullBackOff, etc.) within seconds and fails fast with container logs:
 
 ```typescript
 await k8sClient.waitForPodsWithFailureDetection(
@@ -112,7 +133,7 @@ await k8sClient.waitForPodsWithFailureDetection(
 
 **Detected failure states:**
 - `CrashLoopBackOff` - container keeps crashing
-- `ImagePullBackOff` / `ErrImagePull` - can't pull image. Throttled pulls are not treated as failures, because the kubelet retries them: the method logs the throttled container once and keeps waiting until the timeout. Throttling means `pull QPS exceeded` (the node's kubelet pull limit) or a registry rate limit (`too many requests to registry` on CRI-O, `429 Too Many Requests` on containerd, `toomanyrequests`). `ImagePullBackOff` carries the pull error only on Kubernetes 1.32 and later; on older clusters a throttled pull still fails fast once it reaches back-off
+- `ImagePullBackOff` / `ErrImagePull` - can't pull image. Throttled pulls are not treated as failures, because the kubelet retries them: the method logs the throttled container once and keeps waiting. Throttling means `pull QPS exceeded` (the node's kubelet pull limit) or a registry rate limit (`too many requests to registry` on CRI-O, `429 Too Many Requests` on containerd, `toomanyrequests`). `ImagePullBackOff` carries the pull error only on Kubernetes 1.32 and later; on older clusters a throttled pull still fails fast once it reaches back-off
 - `CreateContainerConfigError` - config issues (missing secrets, etc.)
 - `Init:*` variants - init container failures
 

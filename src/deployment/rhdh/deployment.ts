@@ -17,6 +17,7 @@ import {
 import { envsubst } from "../../utils/common.js";
 import { runOnce } from "../../playwright/run-once.js";
 import { routeCheckTimeoutMs, servesApp } from "./readiness.js";
+import { DEFAULT_MAX_WAIT_SECONDS } from "../../utils/pod-progress.js";
 import cloneDeepWith from "lodash.clonedeepwith";
 import fs from "fs-extra";
 import {
@@ -31,11 +32,17 @@ import type {
   DeploymentMethod,
 } from "./types.js";
 
+/** Room in the deploy budget for the steps around the pod wait: install, then the route. */
+const DEPLOY_STEPS_MARGIN_SECONDS = 10 * 60;
+
 /**
  * Backstop test timeout for `deploy()`. A stuck deployment fails sooner, when its pods
- * stop making progress; this only bounds one that keeps progressing indefinitely.
+ * stop making progress. It sits above the pod wait's own backstop, so a wait that runs
+ * that long fails with the pod wait's error, which names the pods, not a bare test
+ * timeout.
  */
-const DEPLOY_TEST_TIMEOUT_MS = 30 * 60 * 1000;
+const DEPLOY_TEST_TIMEOUT_MS =
+  (DEFAULT_MAX_WAIT_SECONDS + DEPLOY_STEPS_MARGIN_SECONDS) * 1000;
 
 export class RHDHDeployment {
   public k8sClient = new KubernetesClientHelper();
@@ -412,8 +419,8 @@ export class RHDHDeployment {
    * Waits until RHDH serves its app: every pod `Ready`, then the route answering with
    * the app shell.
    *
-   * Without `timeout` there is no fixed deadline: the pod wait lasts as long as the pods
-   * make progress (see `KubernetesClientHelper.waitForPodsReady`), so a slow or
+   * Without `timeout` the pod wait has no fixed deadline short of its 30-minute
+   * backstop: it lasts as long as the pods make progress (see `KubernetesClientHelper.waitForPodsReady`), so a slow or
    * throttled image pull is waited out while a deployment that stops moving fails
    * within minutes, naming the container it is stuck on. Unrecoverable states (crash
    * loop, missing image) still fail at once. A timeout in seconds replaces the

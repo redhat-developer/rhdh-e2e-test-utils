@@ -139,19 +139,23 @@ export function progressSignature(sample: ProgressSample): string {
   return JSON.stringify([pods, events, logs]);
 }
 
-/** Whether any pod's latest pull event is `Pulling`: an image is downloading now. */
+/**
+ * Whether any container's latest pull event is `Pulling`: an image is downloading now.
+ * Tracked per container (`fieldPath`), because the kubelet starts one container and
+ * begins pulling the next within the same second.
+ */
 export function pullInFlight(sample: ProgressSample): boolean {
   const latest = new Map<string, k8s.CoreV1Event>();
   for (const event of podEvents(sample, PULL_EVENT_REASONS)) {
-    const pod = event.involvedObject.uid ?? "";
-    const seen = latest.get(pod);
+    const container = `${event.involvedObject.uid}/${event.involvedObject.fieldPath ?? ""}`;
+    const seen = latest.get(container);
     // On a timestamp tie, the outcome wins over "Pulling": assume the pull finished.
     if (
       !seen ||
       eventTime(event) > eventTime(seen) ||
       (eventTime(event) === eventTime(seen) && event.reason !== "Pulling")
     ) {
-      latest.set(pod, event);
+      latest.set(container, event);
     }
   }
   return [...latest.values()].some((e) => e.reason === "Pulling");
@@ -183,7 +187,11 @@ export class StallTracker {
   private lastSampleAt: number | undefined;
   private stalledMs = 0;
 
-  constructor(private readonly stallMs: number) {}
+  constructor(private readonly stallMs: number) {
+    if (!(stallMs > 0)) {
+      throw new RangeError(`stall window must be positive, got ${stallMs}ms`);
+    }
+  }
 
   /** Records a sample; returns true once the pods have stalled. */
   observe(sample: ProgressSample, now: number): boolean {

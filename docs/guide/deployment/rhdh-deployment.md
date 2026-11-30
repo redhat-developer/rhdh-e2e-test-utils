@@ -98,10 +98,10 @@ Deploy RHDH to the cluster:
 await deployment.deploy();
 ```
 
-The `deploy()` method accepts an optional `{ timeout }` parameter to control the Playwright test timeout during deployment. You rarely need it: a deployment that gets stuck fails on its own once its pods stop making progress (see `waitUntilReady()` below). The default, 30 minutes, is only a backstop for one that keeps progressing.
+The `deploy()` method accepts an optional `{ timeout }` parameter to control the Playwright test timeout during deployment. You rarely need it: a deployment that gets stuck fails on its own once its pods stop making progress (see `waitUntilReady()` below). The default, 40 minutes (the pod wait's 30-minute backstop plus room for install and the route check), only bounds one that keeps progressing.
 
 ```typescript
-// Default: fails when the pods stop making progress, 30-minute backstop
+// Default: fails when the pods stop making progress, 40-minute backstop
 await rhdh.deploy();
 
 // Custom timeout (15 minutes)
@@ -155,10 +155,10 @@ Wait for the RHDH deployment to be ready. Performs two-phase readiness check:
 2. **App readiness** — Requests the RHDH route until it answers with the app shell (`<div id="root">`), closing the gap between pod readiness and the OpenShift Router actually serving the app
 
 ```typescript
-// No fixed deadline: waits as long as the pods make progress
+// Fails after 5 minutes without progress, with a 30-minute backstop
 await deployment.waitUntilReady();
 
-// Optional hard deadline in seconds on top
+// Replace the 30-minute backstop with your own deadline, in seconds
 await deployment.waitUntilReady(600); // 10 minutes
 ```
 

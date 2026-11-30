@@ -42,11 +42,21 @@ function pod(
 function event(
   reason: string,
   at: number,
-  extra: { uid?: string; count?: number; podUid?: string } = {},
+  extra: {
+    uid?: string;
+    count?: number;
+    podUid?: string;
+    container?: string;
+  } = {},
 ): k8s.CoreV1Event {
   return {
     metadata: { uid: extra.uid ?? `${reason}-${at}` },
-    involvedObject: { kind: "Pod", name: POD, uid: extra.podUid ?? POD_UID },
+    involvedObject: {
+      kind: "Pod",
+      name: POD,
+      uid: extra.podUid ?? POD_UID,
+      fieldPath: `spec.containers{${extra.container ?? "backstage-backend"}}`,
+    },
     reason,
     count: extra.count,
     lastTimestamp: new Date(at),
@@ -125,6 +135,19 @@ describe("pullInFlight", () => {
     );
   });
 
+  it("tracks each container, so one finishing does not hide the next pull", () => {
+    const p = [pod({ reason: "ContainerCreating" })];
+    assert.strictEqual(
+      pullInFlight(
+        sample(p, [
+          event("Pulled", 1, { container: "sidecar" }),
+          event("Pulling", 1, { container: "backstage-backend" }),
+        ]),
+      ),
+      true,
+    );
+  });
+
   it("treats a same-second outcome as finished", () => {
     const p = [pod({ reason: "ErrImagePull" })];
     assert.strictEqual(
@@ -179,6 +202,16 @@ describe("StallTracker", () => {
     const tracker = new StallTracker(300_000);
     tracker.observe(throttled, 0);
     assert.strictEqual(tracker.observe(throttled, 900_000), false);
+  });
+
+  it("rejects a stall window that is not positive", () => {
+    assert.throws(() => new StallTracker(0), RangeError);
+  });
+
+  it("does not count a failed first poll, which has no earlier sample", () => {
+    const tracker = new StallTracker(300_000);
+    assert.strictEqual(tracker.sampleFailed(900_000), false);
+    assert.strictEqual(tracker.observe(stuck, 1_000_000), false);
   });
 
   it("counts polls that could not sample the pods", () => {

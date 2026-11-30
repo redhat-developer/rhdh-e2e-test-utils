@@ -15,6 +15,12 @@ import {
   type ProgressSample,
 } from "./pod-progress.js";
 
+/** The last event list and log lines a progress sample read successfully. */
+type ProgressReads = {
+  events: k8s.CoreV1Event[];
+  logTails: Map<string, string>;
+};
+
 /**
  * Waiting reasons that indicate a container will not recover without
  * intervention. Image-pull reasons are exempt when the message reports
@@ -660,6 +666,8 @@ class KubernetesClientHelper {
     const startTime = Date.now();
     const stall = new StallTracker(stallSeconds * 1000);
     const trackProgress = Number.isFinite(stallSeconds);
+    // The last good reads, reused when one fails: a flaky read must not look like progress.
+    const lastReads: ProgressReads = { events: [], logTails: new Map() };
 
     console.log(
       `[K8sHelper] Waiting for pods (${labelSelector}) in ${namespace}...`,
@@ -730,7 +738,10 @@ class KubernetesClientHelper {
 
       if (
         trackProgress &&
-        stall.observe(await this._sampleProgress(namespace, pods), Date.now())
+        stall.observe(
+          await this._sampleProgress(namespace, pods, lastReads),
+          Date.now(),
+        )
       ) {
         await this._printPodDiagnostics(
           namespace,
@@ -765,21 +776,24 @@ class KubernetesClientHelper {
     );
   }
 
-  /** Pods, their events, and the last log line of each container still starting. */
+  /**
+   * Pods, their events, and the last log line of each container still starting. A read
+   * that fails reuses `lastReads`, which this updates on every read that succeeds.
+   */
   private async _sampleProgress(
     namespace: string,
     pods: k8s.V1Pod[],
+    lastReads: ProgressReads,
   ): Promise<ProgressSample> {
-    let events: k8s.CoreV1Event[] = [];
     try {
-      events = (
+      lastReads.events = (
         await this._k8sApi.listNamespacedEvent({
           namespace,
           fieldSelector: "involvedObject.kind=Pod",
         })
       ).items;
     } catch {
-      // Without events, state changes and logs still count as progress.
+      // Keep the previous events; state changes and logs still count as progress.
     }
     const logTails = new Map<string, string>();
     for (const pod of pods) {
@@ -796,11 +810,14 @@ class KubernetesClientHelper {
           });
           logTails.set(`${name}/${cs.name}`, String(log).trim());
         } catch {
-          // A container that cannot be read yet simply contributes no log progress.
+          const previous = lastReads.logTails.get(`${name}/${cs.name}`);
+          if (previous !== undefined)
+            logTails.set(`${name}/${cs.name}`, previous);
         }
       }
     }
-    return { pods, events, logTails };
+    lastReads.logTails = logTails;
+    return { pods, events: lastReads.events, logTails };
   }
 
   private async _printPodDiagnostics(

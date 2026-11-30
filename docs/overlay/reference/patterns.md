@@ -351,7 +351,7 @@ If `beforeAll` performs slow setup (deployment, external services), increase the
 
 ### Slow Deployments
 
-You do not need to raise a timeout for a slow deployment. `rhdh.deploy()` waits for as long as the pods make progress (an image downloading, init containers installing plugins, the backend booting) and fails only when they stop moving for 5 minutes or reach an unrecoverable state, naming the container it is stuck on. Its test timeout (30 minutes) is only a backstop.
+You do not need to raise a timeout for a slow deployment. `rhdh.deploy()` waits for as long as the pods make progress (an image downloading, init containers installing plugins, the backend booting) and fails only when they stop moving for 5 minutes or reach an unrecoverable state, naming the container it is stuck on. Its test timeout (40 minutes) is only a backstop.
 
 ```typescript
 test.beforeAll(async ({ rhdh }) => {

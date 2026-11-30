@@ -82,10 +82,10 @@ Deploy RHDH to the cluster. This:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `options.timeout` | `number \| null` | `1_800_000` | Backstop Playwright test timeout (ms) for the deployment. A stuck deployment fails sooner, when its pods stop making progress (see `waitUntilReady()`); this only bounds one that keeps progressing. Pass a custom number to override, `0` for no timeout, or `null` to skip and let the consumer control the timeout. |
+| `options.timeout` | `number \| null` | `2_400_000` | Backstop Playwright test timeout (ms) for the deployment: the pod wait's 30-minute backstop plus 10 minutes for install and the route check, so a pod wait that long fails with its own error naming the pods. A stuck deployment fails sooner, when its pods stop making progress (see `waitUntilReady()`). Pass a custom number to override, `0` for no timeout, or `null` to skip and let the consumer control the timeout. |
 
 ```typescript
-// Default: fails when the pods stop making progress, 30-minute backstop
+// Default: fails when the pods stop making progress, 40-minute backstop
 await rhdh.deploy();
 
 // Custom timeout (15 minutes)

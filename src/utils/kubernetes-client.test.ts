@@ -181,7 +181,8 @@ describe("waitForPodsReady", () => {
   type FakeApi = {
     pods: () => Pod[];
     log?: () => string;
-    eventsFail?: boolean;
+    /** Called per event read; throw to fail that read. */
+    events?: (call: number) => k8s.CoreV1Event[];
   };
 
   /** A helper whose private API client is a fake, so no cluster is needed. */
@@ -195,11 +196,9 @@ describe("waitForPodsReady", () => {
         calls.pods++;
         return { items: api.pods() };
       },
-      listNamespacedEvent: async () => {
-        calls.events++;
-        if (api.eventsFail) throw new Error("forbidden");
-        return { items: [] };
-      },
+      listNamespacedEvent: async () => ({
+        items: api.events?.(++calls.events) ?? [],
+      }),
       readNamespacedPodLog: async () => api.log?.() ?? "",
     });
     return { helper, calls };
@@ -245,14 +244,36 @@ describe("waitForPodsReady", () => {
     await helper.waitForPodsReady("ns", "app=rhdh", fast);
   });
 
-  it("still tracks state and logs when events cannot be listed", async () => {
+  it("still counts log progress when events cannot be listed", async () => {
     let polls = 0;
-    const { helper } = helperWith({
+    const { helper, calls } = helperWith({
       pods: () => (++polls < 30 ? [bootingPod] : [readyPod]),
       log: () => `line ${polls}`,
-      eventsFail: true,
+      events: () => {
+        throw new Error("forbidden");
+      },
     });
     await helper.waitForPodsReady("ns", "app=rhdh", fast);
+    assert.ok(calls.events > 0);
+  });
+
+  it("does not take an event read that fails now and then for progress", async () => {
+    const started: k8s.CoreV1Event = {
+      metadata: { uid: "started" },
+      involvedObject: { kind: "Pod", uid: metadata.uid },
+      reason: "Started",
+    };
+    const { helper } = helperWith({
+      pods: () => [bootingPod],
+      events: (call) => {
+        if (call % 2 === 0) throw new Error("timeout");
+        return [started];
+      },
+    });
+    await assert.rejects(
+      helper.waitForPodsReady("ns", "app=rhdh", { ...fast, maxSeconds: 2 }),
+      /No progress for pods/,
+    );
   });
 
   it("fails fast on an unrecoverable state", async () => {
@@ -263,12 +284,24 @@ describe("waitForPodsReady", () => {
     );
   });
 
+  it("does not take a log read that fails now and then for progress", async () => {
+    let reads = 0;
+    const { helper } = helperWith({
+      pods: () => [bootingPod],
+      log: () => {
+        if (++reads % 2 === 0) throw new Error("container not found");
+        return "waiting for database";
+      },
+    });
+    await assert.rejects(
+      helper.waitForPodsReady("ns", "app=rhdh", { ...fast, maxSeconds: 2 }),
+      /No progress for pods/,
+    );
+  });
+
   it("fails on a stall when the Kubernetes API keeps failing", async () => {
-    const helper = Object.create(
-      KubernetesClientHelper.prototype,
-    ) as KubernetesClientHelper;
-    Reflect.set(helper, "_k8sApi", {
-      listNamespacedPod: async () => {
+    const { helper } = helperWith({
+      pods: () => {
         throw new Error("Unauthorized");
       },
     });

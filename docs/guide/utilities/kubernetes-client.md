@@ -103,7 +103,7 @@ Wait for pods to be ready for as long as they make progress, instead of for a fi
 
 ```typescript
 await k8sClient.waitForPodsReady("my-namespace", "app.kubernetes.io/instance=my-app", {
-  stallSeconds: 300, // time without progress before failing (default: 300)
+  stallSeconds: 300, // time without progress before failing, > 0 (default: 300)
   maxSeconds: 1800, // backstop deadline on top (default: 1800)
   pollIntervalMs: 5000, // default: 5000
 });
@@ -114,7 +114,7 @@ Progress is any of:
 - new log output from a container that is running but not ready yet (a booting backend, an init container installing plugins)
 - a new `Scheduled`, `Pulled`, `Created` or `Started` event for one of the pods
 
-Time spent waiting on the kubelet does not count toward a stall: an image downloading (the pod's latest pull event is `Pulling`), or a throttled pull (`pull QPS exceeded`, a registry 429) backing off before its next retry. A large, slow or throttled pull is therefore waited out. Polls that cannot reach the Kubernetes API do count, so expired credentials fail the wait. Repeated `BackOff`, `Unhealthy` and `FailedScheduling` events are not progress. Events are matched to pods by UID, so a StatefulSet pod does not inherit the events of its predecessor of the same name.
+Time spent waiting on the kubelet does not count toward a stall: an image downloading (the pod's latest pull event is `Pulling`), or a throttled pull (`pull QPS exceeded`, a registry 429) backing off before its next retry. A large, slow or throttled pull is therefore waited out. Polls that cannot reach the Kubernetes API do count, so expired credentials fail the wait. When reading events or a container's log fails, the last successful read is reused, so a flaky read is not mistaken for progress; without permission to list events, download time is no longer recognised and counts toward a stall. Repeated `BackOff`, `Unhealthy` and `FailedScheduling` events are not progress. Events are matched to pods by UID, so a StatefulSet pod does not inherit the events of its predecessor of the same name.
 
 `maxSeconds` is a backstop for pods that keep showing progress without finishing: a container stuck in a loop that keeps logging, or a pull that never reports an outcome. Healthy deployments, however slow, finish well before it.
 

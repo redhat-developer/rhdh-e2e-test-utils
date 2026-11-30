@@ -104,7 +104,7 @@ Wait for pods to be ready for as long as they make progress, instead of for a fi
 ```typescript
 await k8sClient.waitForPodsReady("my-namespace", "app.kubernetes.io/instance=my-app", {
   stallSeconds: 300, // time without progress before failing (default: 300)
-  maxSeconds: 900, // optional hard deadline on top (default: none)
+  maxSeconds: 1800, // backstop deadline on top (default: 1800)
   pollIntervalMs: 5000, // default: 5000
 });
 ```
@@ -114,9 +114,11 @@ Progress is any of:
 - new log output from a container that is running but not ready yet (a booting backend, an init container installing plugins)
 - a new `Scheduled`, `Pulled`, `Created` or `Started` event for one of the pods
 
-Time spent downloading an image (the pod's latest pull event is `Pulling`) does not count toward a stall, so a large or slow pull is waited out. Time spent backing off a throttled pull does count, so a pull that keeps failing eventually fails the wait instead of hanging. Repeated `BackOff`, `Unhealthy` and `FailedScheduling` events are not progress.
+Time spent waiting on the kubelet does not count toward a stall: an image downloading (the pod's latest pull event is `Pulling`), or a throttled pull (`pull QPS exceeded`, a registry 429) backing off before its next retry. A large, slow or throttled pull is therefore waited out. Polls that cannot reach the Kubernetes API do count, so expired credentials fail the wait. Repeated `BackOff`, `Unhealthy` and `FailedScheduling` events are not progress. Events are matched to pods by UID, so a StatefulSet pod does not inherit the events of its predecessor of the same name.
 
-When the pods stall, the method prints pod status and logs and throws `No progress for pods (…) in 300s:` followed by each container that is not ready and why, e.g. `rhdh-abc/backstage-backend waiting ImagePullBackOff: pull QPS exceeded` or `rhdh-abc not scheduled: 0/5 nodes are available`. The unrecoverable states below still fail at once.
+`maxSeconds` is a backstop for pods that keep showing progress without finishing: a container stuck in a loop that keeps logging, or a pull that never reports an outcome. Healthy deployments, however slow, finish well before it.
+
+When the pods stall, the method prints pod status and logs and throws `No progress for pods (…) in 300s:` followed by each container that is not ready and why, e.g. `rhdh-abc/backstage-backend running, not ready`, `rhdh-abc not scheduled: 0/5 nodes are available` or `no pods match the selector`. The unrecoverable states below still fail at once.
 
 ### `waitForPodsWithFailureDetection(namespace, labelSelector, timeout?, pollInterval?)`
 

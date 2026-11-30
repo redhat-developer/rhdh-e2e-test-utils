@@ -416,8 +416,8 @@ export class RHDHDeployment {
    * make progress (see `KubernetesClientHelper.waitForPodsReady`), so a slow or
    * throttled image pull is waited out while a deployment that stops moving fails
    * within minutes, naming the container it is stuck on. Unrecoverable states (crash
-   * loop, missing image) still fail at once. Pass a timeout in seconds to add a hard
-   * deadline on top.
+   * loop, missing image) still fail at once. A timeout in seconds replaces the
+   * 30-minute backstop of the pod wait with your own deadline.
    */
   async waitUntilReady(timeout?: number): Promise<void> {
     const namespace = this.deploymentConfig.namespace;

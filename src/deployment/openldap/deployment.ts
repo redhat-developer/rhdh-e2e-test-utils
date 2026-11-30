@@ -93,7 +93,7 @@ export class OpenLDAPHelper {
 
   /**
    * Wait for OpenLDAP to be ready, for as long as its pod makes progress. Pass a
-   * timeout in seconds to add a hard deadline on top.
+   * timeout in seconds to replace the 30-minute backstop with your own deadline.
    */
   async waitUntilReady(timeout?: number): Promise<void> {
     const { namespace, releaseName } = this.deploymentConfig;

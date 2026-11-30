@@ -682,7 +682,7 @@ export class KeycloakHelper {
 
   /**
    * Wait for Keycloak to be ready, for as long as its pods make progress. Pass a
-   * timeout in seconds to add a hard deadline on top.
+   * timeout in seconds to replace the 30-minute backstop with your own deadline.
    */
   async waitUntilReady(timeout?: number): Promise<void> {
     this._log(`Waiting for Keycloak to be ready...`);

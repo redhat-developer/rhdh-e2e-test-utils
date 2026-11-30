@@ -110,11 +110,11 @@ Wait for RHDH deployment to be ready. Performs two checks:
 1. **Pod readiness** — Waits for all pods to have `Ready=True` for as long as they make progress (see [`waitForPodsReady()`](/guide/utilities/kubernetes-client#waitforpodsready-namespace-labelselector-options)). Unrecoverable states (`CrashLoopBackOff`, a missing image, a failed init container) fail at once; a deployment that stops moving fails after 5 minutes without progress, naming the container it is stuck on. A slow or throttled image pull is waited out.
 2. **App readiness** — Requests the RHDH route URL using Playwright's `request.newContext({ ignoreHTTPSErrors: true })` until it answers with the app shell (the `<div id="root">` element Backstage mounts into). This closes the gap between pod `Ready=True` and the OpenShift Router/HAProxy actually serving the app.
 
-Without a timeout there is no fixed deadline for the pods. Once they are Ready, the route gets 2 minutes to serve the app, which covers the router admitting the route. With a timeout, it becomes a hard deadline on top, and the route check gets what the pod wait left (minimum 30 seconds).
+Without a timeout the pods have no fixed deadline beyond the 30-minute backstop of `waitForPodsReady()`. Once they are Ready, the route gets 2 minutes to serve the app, which covers the router admitting the route. With a timeout, it replaces that backstop, and the route check gets what the pod wait left (minimum 30 seconds).
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `timeout` | `number` | none | Optional hard deadline in seconds, on top of the progress check. |
+| `timeout` | `number` | `1800` (backstop) | Hard deadline in seconds on top of the progress check. |
 
 ```typescript
 await rhdh.waitUntilReady(); // as long as the pods make progress

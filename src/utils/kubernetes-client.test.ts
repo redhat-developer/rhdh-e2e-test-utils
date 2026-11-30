@@ -136,74 +136,150 @@ describe("isUnrecoverableWaitingState", () => {
 describe("waitForPodsReady", () => {
   type Pod = k8s.V1Pod;
 
+  const metadata = { name: "rhdh-abc", uid: "uid-rhdh" };
+  const notReady = [{ type: "Ready", status: "False" }];
+  const container = { name: "backstage-backend", image: IMAGE, imageID: "" };
+
   const stuckPod: Pod = {
-    metadata: { name: "rhdh-abc" },
+    metadata,
     status: {
       phase: "Pending",
-      conditions: [{ type: "Ready", status: "False" }],
+      conditions: notReady,
       containerStatuses: [
         {
-          name: "backstage-backend",
-          image: IMAGE,
-          imageID: "",
+          ...container,
           ready: false,
           restartCount: 0,
           state: {
             waiting: {
-              reason: "ImagePullBackOff",
-              message: `Back-off pulling image "${IMAGE}": ErrImagePull: pull QPS exceeded`,
+              reason: "CreateContainerConfigError",
+              message: "secret not found",
             },
           },
         },
       ],
     },
   };
+  const bootingPod: Pod = {
+    metadata,
+    status: {
+      phase: "Running",
+      conditions: notReady,
+      containerStatuses: [
+        { ...container, ready: false, restartCount: 0, state: { running: {} } },
+      ],
+    },
+  };
   const readyPod: Pod = {
-    metadata: { name: "rhdh-abc" },
+    metadata,
     status: {
       phase: "Running",
       conditions: [{ type: "Ready", status: "True" }],
     },
   };
 
-  /** A helper whose API answers each listNamespacedPod with the next pod list. */
-  function helperWith(podLists: Pod[][]) {
+  type FakeApi = {
+    pods: () => Pod[];
+    log?: () => string;
+    eventsFail?: boolean;
+  };
+
+  /** A helper whose private API client is a fake, so no cluster is needed. */
+  function helperWith(api: FakeApi) {
     const calls = { pods: 0, events: 0 };
     const helper = Object.create(
       KubernetesClientHelper.prototype,
     ) as KubernetesClientHelper;
-    // The private API client, replaced with a fake: no cluster is needed.
     Reflect.set(helper, "_k8sApi", {
-      listNamespacedPod: async () => ({
-        items: podLists[Math.min(calls.pods++, podLists.length - 1)],
-      }),
+      listNamespacedPod: async () => {
+        calls.pods++;
+        return { items: api.pods() };
+      },
       listNamespacedEvent: async () => {
         calls.events++;
+        if (api.eventsFail) throw new Error("forbidden");
         return { items: [] };
       },
-      readNamespacedPodLog: async () => "",
+      readNamespacedPodLog: async () => api.log?.() ?? "",
     });
     return { helper, calls };
   }
 
+  const fast = { stallSeconds: 0.05, pollIntervalMs: 10 };
+
   it("fails on a stall, naming the stuck container and its reason", async () => {
-    const { helper } = helperWith([[stuckPod]]);
+    const { helper } = helperWith({ pods: () => [bootingPod] });
     await assert.rejects(
-      helper.waitForPodsReady("ns", "app=rhdh", {
-        stallSeconds: 0.05,
-        pollIntervalMs: 10,
-      }),
-      /No progress for pods \(app=rhdh\) in 0\.05s: rhdh-abc\/backstage-backend waiting ImagePullBackOff: .*pull QPS exceeded/,
+      helper.waitForPodsReady("ns", "app=rhdh", fast),
+      /No progress for pods \(app=rhdh\) in 0\.05s: rhdh-abc\/backstage-backend running, not ready/,
+    );
+  });
+
+  it("fails on a stall when no pod matches the selector", async () => {
+    const { helper } = helperWith({ pods: () => [] });
+    await assert.rejects(
+      helper.waitForPodsReady("ns", "app=rhdh", fast),
+      /no pods match the selector/,
     );
   });
 
   it("returns once the pods become ready", async () => {
-    const { helper } = helperWith([[stuckPod], [stuckPod], [readyPod]]);
-    await helper.waitForPodsReady("ns", "app=rhdh", { pollIntervalMs: 10 });
+    let polls = 0;
+    const { helper, calls } = helperWith({
+      pods: () => (++polls < 3 ? [bootingPod] : [readyPod]),
+    });
+    await helper.waitForPodsReady("ns", "app=rhdh", {
+      stallSeconds: 5,
+      pollIntervalMs: 10,
+    });
+    assert.strictEqual(calls.pods, 3);
+  });
+
+  it("keeps waiting while a starting container writes new log output", async () => {
+    let polls = 0;
+    const { helper } = helperWith({
+      pods: () => (++polls < 30 ? [bootingPod] : [readyPod]),
+      log: () => `line ${polls}`,
+    });
+    // Without the log progress, 30 polls of 10ms outlast the 50ms stall window.
+    await helper.waitForPodsReady("ns", "app=rhdh", fast);
+  });
+
+  it("still tracks state and logs when events cannot be listed", async () => {
+    let polls = 0;
+    const { helper } = helperWith({
+      pods: () => (++polls < 30 ? [bootingPod] : [readyPod]),
+      log: () => `line ${polls}`,
+      eventsFail: true,
+    });
+    await helper.waitForPodsReady("ns", "app=rhdh", fast);
+  });
+
+  it("fails fast on an unrecoverable state", async () => {
+    const { helper } = helperWith({ pods: () => [stuckPod] });
+    await assert.rejects(
+      helper.waitForPodsReady("ns", "app=rhdh", { pollIntervalMs: 10 }),
+      /Pod rhdh-abc failed: CreateContainerConfigError/,
+    );
+  });
+
+  it("fails on a stall when the Kubernetes API keeps failing", async () => {
+    const helper = Object.create(
+      KubernetesClientHelper.prototype,
+    ) as KubernetesClientHelper;
+    Reflect.set(helper, "_k8sApi", {
+      listNamespacedPod: async () => {
+        throw new Error("Unauthorized");
+      },
+    });
+    await assert.rejects(
+      helper.waitForPodsReady("ns", "app=rhdh", fast),
+      /the Kubernetes API kept failing \(Error: Unauthorized\)/,
+    );
   });
 
   it("keeps the fixed deadline and skips progress tracking for the legacy wait", async () => {
-    const { helper, calls } = helperWith([[stuckPod]]);
+    const { helper, calls } = helperWith({ pods: () => [bootingPod] });
     await assert.rejects(
       helper.waitForPodsWithFailureDetection("ns", "app=rhdh", 0.05, 10),
       /Timeout waiting for pods \(app=rhdh\) after 0\.05s/,

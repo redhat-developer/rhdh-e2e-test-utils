@@ -10,13 +10,14 @@ import {
 } from "./pod-progress.js";
 
 const POD = "redhat-developer-hub-abc";
+const POD_UID = "uid-current";
 
 function pod(
   waiting?: { reason: string; message?: string },
   options: { running?: boolean; ready?: boolean; restarts?: number } = {},
 ): k8s.V1Pod {
   return {
-    metadata: { name: POD },
+    metadata: { name: POD, uid: POD_UID },
     status: {
       phase: "Pending",
       conditions: [{ type: "Ready", status: options.ready ? "True" : "False" }],
@@ -41,11 +42,11 @@ function pod(
 function event(
   reason: string,
   at: number,
-  extra: { uid?: string; count?: number; pod?: string } = {},
+  extra: { uid?: string; count?: number; podUid?: string } = {},
 ): k8s.CoreV1Event {
   return {
     metadata: { uid: extra.uid ?? `${reason}-${at}` },
-    involvedObject: { kind: "Pod", name: extra.pod ?? POD },
+    involvedObject: { kind: "Pod", name: POD, uid: extra.podUid ?? POD_UID },
     reason,
     count: extra.count,
     lastTimestamp: new Date(at),
@@ -96,10 +97,12 @@ describe("progressSignature", () => {
     );
   });
 
-  it("ignores events about other pods", () => {
+  it("ignores events of an earlier pod with the same name", () => {
     const p = [pod({ reason: "ContainerCreating" })];
     assert.strictEqual(
-      progressSignature(sample(p, [event("Started", 1, { pod: "other" })])),
+      progressSignature(
+        sample(p, [event("Started", 1, { podUid: "uid-previous" })]),
+      ),
       progressSignature(sample(p)),
     );
   });
@@ -132,7 +135,7 @@ describe("pullInFlight", () => {
 });
 
 describe("StallTracker", () => {
-  const stuck = sample([pod({ reason: "ImagePullBackOff" })]);
+  const stuck = sample([pod(undefined, { running: true })]);
 
   it("fails once nothing has moved for the stall window", () => {
     const tracker = new StallTracker(300_000);
@@ -142,9 +145,10 @@ describe("StallTracker", () => {
   });
 
   it("starts over on progress", () => {
+    const creating = sample([pod({ reason: "ContainerCreating" })]);
     const tracker = new StallTracker(300_000);
-    tracker.observe(stuck, 0);
-    tracker.observe(stuck, 250_000);
+    tracker.observe(creating, 0);
+    tracker.observe(creating, 250_000);
     tracker.observe(sample([pod(undefined, { running: true })]), 260_000);
     assert.strictEqual(
       tracker.observe(sample([pod(undefined, { running: true })]), 500_000),
@@ -162,20 +166,34 @@ describe("StallTracker", () => {
     assert.strictEqual(tracker.observe(pulling, 900_000), false);
   });
 
-  it("adds up back-off gaps between pull attempts that keep failing", () => {
+  it("does not count a throttled pull backing off before the kubelet retries", () => {
+    const throttled = sample(
+      [
+        pod({
+          reason: "ImagePullBackOff",
+          message: "ErrImagePull: pull QPS exceeded",
+        }),
+      ],
+      [event("Pulling", 1), event("BackOff", 2)],
+    );
     const tracker = new StallTracker(300_000);
-    const backOff = (at: number) =>
-      sample(
-        [pod({ reason: "ImagePullBackOff" })],
-        [event("Pulling", at - 1, { uid: "pull" }), event("BackOff", at)],
-      );
-    tracker.observe(backOff(1), 0);
-    assert.strictEqual(tracker.observe(backOff(2), 160_000), false);
-    assert.strictEqual(tracker.observe(backOff(3), 320_000), true);
+    tracker.observe(throttled, 0);
+    assert.strictEqual(tracker.observe(throttled, 900_000), false);
+  });
+
+  it("counts polls that could not sample the pods", () => {
+    const tracker = new StallTracker(300_000);
+    tracker.observe(stuck, 0);
+    assert.strictEqual(tracker.sampleFailed(200_000), false);
+    assert.strictEqual(tracker.sampleFailed(300_000), true);
   });
 });
 
 describe("describeNotReady", () => {
+  it("says when no pod matches the selector", () => {
+    assert.strictEqual(describeNotReady([]), "no pods match the selector");
+  });
+
   it("names the stuck container and its reason", () => {
     assert.strictEqual(
       describeNotReady([

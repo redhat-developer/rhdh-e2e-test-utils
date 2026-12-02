@@ -7,4 +7,8 @@ export async function installOrchestrator(namespace = "orchestrator") {
   await $`bash ${scriptPath} ${namespace}`;
 }
 
+export async function installOrchestratorCandidate() {
+  await $`bash ${scriptPath} --install-logic-candidate`;
+}
+
 export default installOrchestrator;

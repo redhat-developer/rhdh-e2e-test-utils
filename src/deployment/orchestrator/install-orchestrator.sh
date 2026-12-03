@@ -3,13 +3,11 @@
 # Standalone script to install the orchestrator (Serverless Logic / SonataFlow)
 # on OpenShift.
 #
-# Usage: ./install-orchestrator.sh [namespace]
+# Usage: ./install-orchestrator.sh [namespace] | --install-logic-candidate
 # Default namespace: orchestrator
 #
 
 set -e
-
-export NAME_SPACE="${1:-${NAME_SPACE:-orchestrator}}"
 
 LOWER_CASE_CLASS='[:lower:]'
 UPPER_CASE_CLASS='[:upper:]'
@@ -105,7 +103,8 @@ log::success() {
 # Operator subscription and status
 # ---------------------------------------------------------------------------
 install_subscription() {
-  local name=$1 namespace=$2 channel=$3 package=$4 source_name=$5 source_namespace=$6 starting_csv=${7:-}
+  local name=$1 namespace=$2 channel=$3 package=$4 source_name=$5 source_namespace=$6 starting_csv=${7:-} approval=${8:-Automatic}
+  local action=${9:-apply}
   local yaml
   yaml="apiVersion: operators.coreos.com/v1alpha1
 kind: Subscription
@@ -113,8 +112,8 @@ metadata:
   name: $name
   namespace: $namespace
 spec:
-  channel: $channel
-  installPlanApproval: Automatic
+  channel: \"$channel\"
+  installPlanApproval: $approval
   name: $package
   source: $source_name
   sourceNamespace: $source_namespace"
@@ -122,8 +121,181 @@ spec:
     yaml+="
   startingCSV: $starting_csv"
   fi
-  echo "$yaml" | oc apply -f -
-  return 0
+  printf '%s\n' "$yaml" | oc "$action" -f -
+}
+
+catalog_diagnostic_state() {
+  local state=""
+  state=$(jq -r '
+    .status.connectionState.lastObservedState
+    | if . == "READY" or . == "CONNECTING" or . == "TRANSIENT_FAILURE" then . else "unknown" end
+  ' <<<"${1:-}" 2>/dev/null) || state=unknown
+  printf '%s\n' "${state:-unknown}"
+}
+
+subscription_diagnostic_summary() {
+  local summary=""
+  summary=$(jq -r '
+    [.status.conditions[]?
+      | select(.type == "CatalogSourcesUnhealthy" or .type == "InstallPlanPending" or .type == "InstallPlanFailed" or .type == "ResolutionFailed")
+      | select(.status == "True" or .status == "False" or .status == "Unknown")
+      | "\(.type)=\(.status)"]
+    | if length == 0 then "no allowlisted conditions" else join(",") end
+  ' <<<"${1:-}" 2>/dev/null) || summary='status unavailable'
+  printf '%s\n' "${summary:-status unavailable}"
+}
+
+catalog_diagnostics() {
+  local name="$1"
+  local namespace=openshift-marketplace
+  echo "CatalogSource diagnostics for ${namespace}/${name}:" >&2
+  local catalog=""
+  catalog=$(oc -n "${namespace}" get catalogsource "${name}" -o json 2>/dev/null || true)
+  printf '  lastObservedState=%s\n' "$(catalog_diagnostic_state "${catalog}")" >&2
+}
+
+subscription_diagnostics() {
+  local name="$1" namespace="$2"
+  echo "Subscription diagnostics for ${namespace}/${name}:" >&2
+  local subscription=""
+  subscription=$(oc -n "${namespace}" get subscription "${name}" -o json 2>/dev/null || true)
+  printf '  conditions=%s\n' "$(subscription_diagnostic_summary "${subscription}")" >&2
+}
+
+wait_for_catalogsource() {
+  local name="$1"
+  local namespace=openshift-marketplace
+  local state
+  for _ in $(seq 1 60); do
+    local catalog=""
+    catalog=$(oc -n "${namespace}" get catalogsource "${name}" -o json 2>/dev/null || true)
+    state=$(catalog_diagnostic_state "${catalog}")
+    [[ "${state}" == READY ]] && return 0
+    echo "Waiting for CatalogSource ${namespace}/${name}: ${state}"
+    sleep 10
+  done
+  echo "ERROR: CatalogSource ${namespace}/${name} did not become READY" >&2
+  catalog_diagnostics "${name}"
+  return 1
+}
+
+wait_for_subscription() {
+  local name="$1"
+  local namespace="$2"
+  local expected_csv="${3:-}"
+  local expected_digest="${4:-}"
+  local csv csv_state
+  for _ in $(seq 1 90); do
+    csv=$(oc -n "${namespace}" get subscription "${name}" -o jsonpath='{.status.installedCSV}' 2>/dev/null || true)
+    if [[ -n "${csv}" ]]; then
+      if [[ -n "${expected_csv}" && "${csv}" != "${expected_csv}" ]]; then
+        echo "Waiting for Subscription ${namespace}/${name}: expected CSV is not installed yet"
+      elif csv_state=$(oc -n "${namespace}" get csv "${csv}" -o json 2>/dev/null) &&
+        jq -e '.status.phase == "Succeeded"' <<< "${csv_state}" >/dev/null; then
+        if [[ -n "${expected_digest}" ]] && ! jq -e --arg digest "${expected_digest}" '
+          any(.spec.install.spec.deployments[]?.spec.template.spec.containers[]?.image;
+            endswith("@" + $digest))' <<< "${csv_state}" >/dev/null; then
+          echo "ERROR: installed CSV for ${namespace}/${name} does not contain the expected operator image digest" >&2
+          return 1
+        fi
+        echo "Installed Subscription ${namespace}/${name}"
+        return 0
+      else
+        echo "Waiting for Subscription ${namespace}/${name}: installed CSV is not Succeeded"
+      fi
+    else
+      echo "Waiting for Subscription ${namespace}/${name}: no installed CSV"
+    fi
+    sleep 10
+  done
+  echo "ERROR: Subscription ${namespace}/${name} did not install expected Succeeded CSV ${expected_csv:-from the selected channel}" >&2
+  subscription_diagnostics "${name}" "${namespace}"
+  return 1
+}
+
+approve_initial_install_plan() {
+  local name="$1"
+  local namespace="$2"
+  local expected_csv="$3"
+  local plan installed plan_state
+  for _ in $(seq 1 90); do
+    installed=$(oc -n "${namespace}" get subscription "${name}" -o jsonpath='{.status.installedCSV}') || return 1
+    if [[ -n "${installed}" ]]; then
+      if [[ "${installed}" != "${expected_csv}" ]]; then
+        echo "ERROR: refusing to replace installed CSV ${installed} with ${expected_csv}" >&2
+        return 1
+      fi
+      return 0
+    fi
+    plan=$(oc -n "${namespace}" get subscription "${name}" -o jsonpath='{.status.installPlanRef.name}' 2>/dev/null || true)
+    if [[ -n "${plan}" ]]; then
+      if ! plan_state=$(oc -n "${namespace}" get installplan "${plan}" -o json 2>/dev/null) || ! jq -e \
+        --arg csv "${expected_csv}" '
+          (.spec.clusterServiceVersionNames // []) as $csvs
+          | ($csvs | index($csv) != null)
+           and all($csvs[]; . == $csv or startswith("serverless-operator.v"))
+        ' <<< "${plan_state}" >/dev/null 2>&1; then
+        echo "ERROR: refusing to approve InstallPlan ${namespace}/${plan}: expected ${expected_csv} and only optional Serverless CSVs" >&2
+        return 1
+      fi
+      if jq -e '.spec.approved == true' <<< "${plan_state}" >/dev/null; then
+        return 0
+      fi
+      if ! oc -n "${namespace}" patch installplan "${plan}" --type=merge -p '{"spec":{"approved":true}}' >/dev/null 2>&1; then
+        echo "ERROR: failed to approve InstallPlan ${namespace}/${plan}" >&2
+        return 1
+      fi
+      return 0
+    fi
+    sleep 10
+  done
+  echo "ERROR: no InstallPlan for ${namespace}/${name} with requested CSV ${expected_csv}; check catalog availability" >&2
+  subscription_diagnostics "${name}" "${namespace}"
+  return 1
+}
+
+# Reuse only matching subscriptions. Never retarget an existing installation.
+ensure_candidate_subscription() {
+  local name="$1" channel="$2" source="$3" csv="${4:-}" approval="${5:-Automatic}"
+  local namespace=openshift-operators source_namespace=openshift-marketplace subscription
+  wait_for_catalogsource "${source}" || return 1
+  subscription=$(oc -n "${namespace}" get subscription "${name}" --ignore-not-found -o json) || return 1
+  if [[ -z "${subscription}" ]]; then
+    install_subscription "${name}" "${namespace}" "${channel}" "${name}" "${source}" "${source_namespace}" "${csv}" "${approval}" create || return 1
+    subscription=$(oc -n "${namespace}" get subscription "${name}" -o json) || return 1
+  fi
+  if ! jq -e --arg name "${name}" --arg channel "${channel}" --arg source "${source}" \
+      --arg source_namespace "${source_namespace}" --arg csv "${csv}" --arg approval "${approval}" '
+        .spec | .name == $name and .channel == $channel and .source == $source and
+        .sourceNamespace == $source_namespace and (.startingCSV // "") == $csv and .installPlanApproval == $approval
+      ' <<< "${subscription}" >/dev/null; then
+    echo "ERROR: Subscription ${namespace}/${name} does not have the requested package, source, channel, starting CSV, or approval policy" >&2
+    subscription_diagnostics "${name}" "${namespace}"
+    return 1
+  fi
+}
+
+install_candidate_operators() {
+  local source="${LOGIC_OPERATOR_SOURCE:-}" channel="${LOGIC_OPERATOR_CHANNEL:-stable}"
+  local csv="${LOGIC_OPERATOR_STARTING_CSV:-}" digest="${LOGIC_OPERATOR_IMAGE_DIGEST:-}"
+  local namespace=openshift-operators legacy
+  if [[ ! "${source}" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ||
+        ! "${channel}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ||
+        ! "${csv}" =~ ^logic-operator\.v[A-Za-z0-9][A-Za-z0-9._-]*$ ||
+        ( -n "${digest}" && ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ) ]]; then
+    echo "ERROR: candidate setup requires a valid LOGIC_OPERATOR_SOURCE and LOGIC_OPERATOR_STARTING_CSV, and valid optional channel and image digest" >&2
+    return 1
+  fi
+  legacy=$(oc -n "${namespace}" get subscription logic-operator-rhel8 --ignore-not-found -o name) || return 1
+  if [[ -n "${legacy}" ]]; then
+    echo "ERROR: cannot install the Logic candidate alongside logic-operator-rhel8" >&2
+    return 1
+  fi
+  ensure_candidate_subscription serverless-operator stable redhat-operators
+  wait_for_subscription serverless-operator "${namespace}"
+  ensure_candidate_subscription logic-operator "${channel}" "${source}" "${csv}" Manual
+  approve_initial_install_plan logic-operator "${namespace}" "${csv}"
+  wait_for_subscription logic-operator "${namespace}" "${csv}" "${digest}"
 }
 
 # Wait for an operator CSV to reach a status phase.
@@ -447,6 +619,7 @@ deploy_orchestrator_workflows_operator() {
 # Main
 # ---------------------------------------------------------------------------
 main() {
+  export NAME_SPACE="${1:-${NAME_SPACE:-orchestrator}}"
   log::info "Starting orchestrator deployment for namespace: ${NAME_SPACE}"
 
   if ! oc whoami &>/dev/null && ! kubectl cluster-info &>/dev/null; then
@@ -454,25 +627,29 @@ main() {
     return 1
   fi
 
-  log::info "Checking Serverless operators..."
-  if ! oc get subscription serverless-operator -n openshift-operators &>/dev/null; then
-    log::info "Installing OpenShift Serverless Operator..."
-    install_serverless_ocp_operator
+  if [[ -n "${LOGIC_OPERATOR_SOURCE:-}${LOGIC_OPERATOR_CHANNEL:-}${LOGIC_OPERATOR_STARTING_CSV:-}${LOGIC_OPERATOR_IMAGE_DIGEST:-}" ]]; then
+    install_candidate_operators
   else
-    log::info "OpenShift Serverless Operator already installed"
-  fi
+    log::info "Checking Serverless operators..."
+    if ! oc get subscription serverless-operator -n openshift-operators &>/dev/null; then
+      log::info "Installing OpenShift Serverless Operator..."
+      install_serverless_ocp_operator
+    else
+      log::info "OpenShift Serverless Operator already installed"
+    fi
 
-  if oc get subscription logic-operator -n openshift-operators &>/dev/null || \
-     oc get subscription logic-operator-rhel8 -n openshift-operators &>/dev/null; then
-    log::info "OpenShift Serverless Logic Operator already installed"
-  else
-    log::info "Installing OpenShift Serverless Logic Operator..."
-    install_serverless_logic_ocp_operator
-  fi
+    if oc get subscription logic-operator -n openshift-operators &>/dev/null || \
+       oc get subscription logic-operator-rhel8 -n openshift-operators &>/dev/null; then
+      log::info "OpenShift Serverless Logic Operator already installed"
+    else
+      log::info "Installing OpenShift Serverless Logic Operator..."
+      install_serverless_logic_ocp_operator
+    fi
 
-  log::info "Waiting for operators to be ready..."
-  waitfor_serverless_ocp_operator
-  waitfor_serverless_logic_ocp_operator
+    log::info "Waiting for operators to be ready..."
+    waitfor_serverless_ocp_operator
+    waitfor_serverless_logic_ocp_operator
+  fi
   wait_for_sonataflow_crds
 
   configure_namespace "${NAME_SPACE}"
@@ -483,4 +660,8 @@ main() {
   log::success "Orchestrator deployment completed successfully!"
 }
 
-main "$@"
+if [[ "${1:-}" == --install-logic-candidate ]]; then
+  install_candidate_operators
+else
+  main "$@"
+fi

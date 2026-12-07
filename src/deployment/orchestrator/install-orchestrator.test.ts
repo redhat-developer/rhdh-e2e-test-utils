@@ -34,6 +34,9 @@ case "$*" in
   *"get subscriptions -o json")
     {
       printf '%s\n' "$serverless" "$logic"
+      if [[ "$CASE" == legacy-renamed ]]; then
+        echo '{"metadata":{"name":"my-legacy-logic"},"spec":{"name":"logic-operator-rhel8"}}'
+      fi
       if [[ "$CASE" == duplicate ]]; then jq '.metadata.name = "other-logic"' <<< "$logic"; fi
     } | jq -s '{items:.}'
     ;;
@@ -153,4 +156,15 @@ test("does not create or approve a Logic Subscription when the package conflicts
     );
     assert.doesNotMatch(installer.calls(), /create -f -|patch installplan/);
   }
+});
+
+test("rejects the legacy Logic package regardless of Subscription name", (t) => {
+  const installer = candidateInstaller(t);
+  const result = installer.run("legacy-renamed");
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(
+    result.stderr,
+    /cannot install the Logic candidate alongside logic-operator-rhel8/,
+  );
+  assert.doesNotMatch(installer.calls(), /create -f -|patch installplan/);
 });

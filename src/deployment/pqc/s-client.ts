@@ -145,23 +145,30 @@ export function runOpensslSClientFromRhdhPod(options: {
 }): OpensslSClientResult {
   const { namespace, host, group, port, method } = options;
 
-  const remoteCmd = [
-    "echo | openssl s_client",
-    `-connect "${host}:${port}"`,
-    `-servername "${host}"`,
-    `-groups ${group}`,
-  ].join(" ");
-
   let raw: string;
   try {
     const podName = getRhdhPodName(namespace, method);
+    // openssl is started directly, without a shell in the container, so the
+    // connection target cannot be reinterpreted as shell syntax. Empty stdin
+    // makes s_client stop once the handshake is printed.
     raw = execFileSync(
       ocBin(),
-      ["exec", "-n", namespace, podName, "--", "sh", "-c", remoteCmd],
-      {
-        encoding: "utf-8",
-        stdio: ["ignore", "pipe", "pipe"],
-      },
+      [
+        "exec",
+        "-n",
+        namespace,
+        podName,
+        "--",
+        "openssl",
+        "s_client",
+        "-connect",
+        `${host}:${port}`,
+        "-servername",
+        host,
+        "-groups",
+        group,
+      ],
+      { encoding: "utf-8", input: "" },
     );
   } catch (error) {
     // openssl can exit non-zero while still printing real handshake output:

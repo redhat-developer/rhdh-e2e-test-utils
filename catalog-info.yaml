@@ -1,0 +1,14 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: rhdh-e2e-test-utils
+  title: RHDH E2E Test Utilities
+  description: Shared utilities for Red Hat Developer Hub end-to-end tests.
+  annotations:
+    github.com/project-slug: redhat-developer/rhdh-e2e-test-utils
+    backstage.io/source-location: url:https://github.com/redhat-developer/rhdh-e2e-test-utils/
+spec:
+  type: test-tooling
+  lifecycle: production
+  owner: group:default/rhdh-team
+  system: rhdh-engineering

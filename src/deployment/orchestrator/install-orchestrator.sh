@@ -291,7 +291,7 @@ ensure_candidate_subscription() {
 install_candidate_operators() {
   local source="${LOGIC_OPERATOR_SOURCE:-}" channel="${LOGIC_OPERATOR_CHANNEL:-stable}"
   local csv="${LOGIC_OPERATOR_STARTING_CSV:-}" digest="${LOGIC_OPERATOR_IMAGE_DIGEST:-}"
-  local namespace=openshift-operators legacy serverless_subscription logic_subscription
+  local namespace=openshift-operators subscriptions legacy serverless_subscription logic_subscription
   if [[ ! "${source}" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ||
         ! "${channel}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ||
         ! "${csv}" =~ ^logic-operator\.v[A-Za-z0-9][A-Za-z0-9._-]*$ ||
@@ -299,8 +299,10 @@ install_candidate_operators() {
     echo "ERROR: candidate setup requires a valid LOGIC_OPERATOR_SOURCE and LOGIC_OPERATOR_STARTING_CSV, and valid optional channel and image digest" >&2
     return 1
   fi
-  legacy=$(oc -n "${namespace}" get subscription logic-operator-rhel8 --ignore-not-found -o name) || return 1
-  if [[ -n "${legacy}" ]]; then
+  subscriptions=$(oc -n "${namespace}" get subscriptions -o json) || return 1
+  legacy=$(jq -er '.items | arrays | any(.[]; .spec.name == "logic-operator-rhel8" or .metadata.name == "logic-operator-rhel8") | tostring' \
+    <<< "${subscriptions}") || return 1
+  if [[ "${legacy}" == true ]]; then
     echo "ERROR: cannot install the Logic candidate alongside logic-operator-rhel8" >&2
     return 1
   fi

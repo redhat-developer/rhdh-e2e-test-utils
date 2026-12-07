@@ -96,7 +96,7 @@ the catalog and registry access first, then set:
 | `LOGIC_OPERATOR_SOURCE` | Candidate CatalogSource in `openshift-marketplace` (required for RC). |
 | `LOGIC_OPERATOR_STARTING_CSV` | Exact Logic CSV to install (required for RC). |
 | `LOGIC_OPERATOR_CHANNEL` | Candidate channel; defaults to `stable`. |
-| `LOGIC_OPERATOR_IMAGE_DIGEST` | Optional expected `sha256:…` digest in the installed CSV. |
+| `LOGIC_OPERATOR_IMAGE_DIGEST` | Optional expected `sha256:…` digest of the Logic `manager` container in the installed CSV. |
 
 Candidate installs use Manual approval and will not retarget an existing Logic
 Subscription. Use a clean cluster or a matching installation.

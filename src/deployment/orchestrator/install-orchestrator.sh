@@ -193,7 +193,7 @@ wait_for_subscription() {
       elif csv_state=$(oc -n "${namespace}" get csv "${csv}" -o json 2>/dev/null) &&
         jq -e '.status.phase == "Succeeded"' <<< "${csv_state}" >/dev/null; then
         if [[ -n "${expected_digest}" ]] && ! jq -e --arg digest "${expected_digest}" '
-          any(.spec.install.spec.deployments[]?.spec.template.spec.containers[]?.image;
+          any(.spec.install.spec.deployments[]?.spec.template.spec.containers[]? | select(.name == "manager") | .image | strings;
             endswith("@" + $digest))' <<< "${csv_state}" >/dev/null; then
           echo "ERROR: installed CSV for ${namespace}/${name} does not contain the expected operator image digest" >&2
           return 1
@@ -256,29 +256,42 @@ approve_initial_install_plan() {
 
 # Reuse only matching subscriptions. Never retarget an existing installation.
 ensure_candidate_subscription() {
-  local name="$1" channel="$2" source="$3" csv="${4:-}" approval="${5:-Automatic}"
-  local namespace=openshift-operators source_namespace=openshift-marketplace subscription
-  wait_for_catalogsource "${source}" || return 1
-  subscription=$(oc -n "${namespace}" get subscription "${name}" --ignore-not-found -o json) || return 1
-  if [[ -z "${subscription}" ]]; then
-    install_subscription "${name}" "${namespace}" "${channel}" "${name}" "${source}" "${source_namespace}" "${csv}" "${approval}" create || return 1
-    subscription=$(oc -n "${namespace}" get subscription "${name}" -o json) || return 1
-  fi
-  if ! jq -e --arg name "${name}" --arg channel "${channel}" --arg source "${source}" \
+  local package="$1" channel="$2" source="$3" csv="${4:-}" approval="${5:-Automatic}"
+  local namespace=openshift-operators source_namespace=openshift-marketplace subscriptions matches subscription name
+  wait_for_catalogsource "${source}" >&2 || return 1
+  subscriptions=$(oc -n "${namespace}" get subscriptions -o json) || return 1
+  matches=$(jq -ce --arg package "${package}" '.items | arrays | map(select(.spec.name == $package))' <<< "${subscriptions}") || return 1
+  case "$(jq 'length' <<< "${matches}")" in
+    0)
+      name="${package}"
+      install_subscription "${name}" "${namespace}" "${channel}" "${package}" "${source}" "${source_namespace}" "${csv}" "${approval}" create >/dev/null || return 1
+      subscription=$(oc -n "${namespace}" get subscription "${name}" -o json) || return 1
+      ;;
+    1)
+      subscription=$(jq -c '.[0]' <<< "${matches}") || return 1
+      name=$(jq -er '.metadata.name | strings | select(length > 0)' <<< "${subscription}") || return 1
+      ;;
+    *)
+      echo "ERROR: multiple Subscriptions for package ${package} in ${namespace}" >&2
+      return 1
+      ;;
+  esac
+  if ! jq -e --arg package "${package}" --arg channel "${channel}" --arg source "${source}" \
       --arg source_namespace "${source_namespace}" --arg csv "${csv}" --arg approval "${approval}" '
-        .spec | .name == $name and .channel == $channel and .source == $source and
+        .spec | .name == $package and .channel == $channel and .source == $source and
         .sourceNamespace == $source_namespace and (.startingCSV // "") == $csv and .installPlanApproval == $approval
       ' <<< "${subscription}" >/dev/null; then
     echo "ERROR: Subscription ${namespace}/${name} does not have the requested package, source, channel, starting CSV, or approval policy" >&2
     subscription_diagnostics "${name}" "${namespace}"
     return 1
   fi
+  printf '%s\n' "${name}"
 }
 
 install_candidate_operators() {
   local source="${LOGIC_OPERATOR_SOURCE:-}" channel="${LOGIC_OPERATOR_CHANNEL:-stable}"
   local csv="${LOGIC_OPERATOR_STARTING_CSV:-}" digest="${LOGIC_OPERATOR_IMAGE_DIGEST:-}"
-  local namespace=openshift-operators legacy
+  local namespace=openshift-operators legacy serverless_subscription logic_subscription
   if [[ ! "${source}" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ||
         ! "${channel}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ||
         ! "${csv}" =~ ^logic-operator\.v[A-Za-z0-9][A-Za-z0-9._-]*$ ||
@@ -291,11 +304,11 @@ install_candidate_operators() {
     echo "ERROR: cannot install the Logic candidate alongside logic-operator-rhel8" >&2
     return 1
   fi
-  ensure_candidate_subscription serverless-operator stable redhat-operators
-  wait_for_subscription serverless-operator "${namespace}"
-  ensure_candidate_subscription logic-operator "${channel}" "${source}" "${csv}" Manual
-  approve_initial_install_plan logic-operator "${namespace}" "${csv}"
-  wait_for_subscription logic-operator "${namespace}" "${csv}" "${digest}"
+  serverless_subscription=$(ensure_candidate_subscription serverless-operator stable redhat-operators) || return 1
+  wait_for_subscription "${serverless_subscription}" "${namespace}" || return 1
+  logic_subscription=$(ensure_candidate_subscription logic-operator "${channel}" "${source}" "${csv}" Manual) || return 1
+  approve_initial_install_plan "${logic_subscription}" "${namespace}" "${csv}" || return 1
+  wait_for_subscription "${logic_subscription}" "${namespace}" "${csv}" "${digest}"
 }
 
 # Wait for an operator CSV to reach a status phase.

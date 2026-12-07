@@ -2,7 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.10] - Current
+## [2.2.11] - Current
+
+### Added
+
+- New `./pqc` export: `TLS_GROUPS` (`X25519` / `X25519MLKEM768`) plus `runOpensslSClientFromRhdhPod()`, `resolvedKeyExchangeGroup()` and `parseOpensslSClientOutput()` helpers that run `openssl s_client` inside the RHDH hub pod to verify hybrid post-quantum TLS 1.3 handshakes against in-cluster Services (east-west, no Route involved). The hub pod is resolved by label for both the Helm and Operator installs; pass `method: rhdh.deploymentConfig.method` so the operator selector is used when the install method comes from `configure({ method: "operator" })` rather than `INSTALLATION_METHOD`. Failing to find the pod or to run the command now throws instead of returning a clean-looking handshake result.
+
+## [2.2.10]
 
 ### Added
 

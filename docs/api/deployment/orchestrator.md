@@ -28,6 +28,20 @@ function installOrchestrator(namespace?: string): Promise<void>
 
 **Returns:** `Promise<void>` — Resolves when the script completes successfully; rejects on script failure or if not logged into a cluster.
 
+### `installOrchestratorCandidate()`
+
+```typescript
+import { installOrchestratorCandidate } from "@red-hat-developer-hub/e2e-test-utils/orchestrator";
+
+await installOrchestratorCandidate();
+```
+
+Returns `Promise<void>`. Installs and verifies the requested Serverless Logic
+candidate in `openshift-operators` without deploying workflow examples. Prepare
+registry access and a candidate CatalogSource first, then set the
+[Logic candidate environment variables](/guide/configuration/environment-variables#orchestrator-logic-candidate).
+The function rejects if installation or verification fails.
+
 ## Example
 
 ```typescript
@@ -40,6 +54,7 @@ await installOrchestrator("my-e2e-orchestrator");
 ## Requirements
 
 - Cluster access: `oc` (or `kubectl`) in `PATH` and already logged in
+- Candidate setup requires OpenShift access through `oc` and `jq` in `PATH`.
 - The script runs in the same process (blocking until the shell script exits)
 
 ## Related Pages

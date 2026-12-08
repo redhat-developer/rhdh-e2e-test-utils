@@ -80,10 +80,26 @@ and manual recovery procedures.
 | Variable                              | Description                                                   | Default                    |
 | ------------------------------------- | ------------------------------------------------------------- | -------------------------- |
 | `CI`                                  | Enables auto-cleanup                                          | -                          |
+| `E2E_KEEP_NAMESPACES`                 | Set to `true` to preserve namespaces in CI without skipping failure diagnostics | - |
 | `CHART_URL`                           | Custom Helm chart URL                                         | `oci://quay.io/rhdh/chart` |
 | `SKIP_KEYCLOAK_DEPLOYMENT`            | Skip Keycloak auto-deploy                                     | `false`                    |
 | `SKIP_OPERATOR_INSTALLATION`          | Skip operator installation in global setup                    | -                          |
 | `RHDH_SKIP_PLUGIN_METADATA_INJECTION` | Disable plugin metadata injection (local only, ignored in CI) | -                          |
+
+## Orchestrator Logic Candidate
+
+The installer uses GA operators by default. For a release candidate, prepare
+the catalog and registry access first, then set:
+
+| Variable | Description |
+| --- | --- |
+| `LOGIC_OPERATOR_SOURCE` | Candidate CatalogSource in `openshift-marketplace` (required for RC). |
+| `LOGIC_OPERATOR_STARTING_CSV` | Exact Logic CSV to install (required for RC). |
+| `LOGIC_OPERATOR_CHANNEL` | Candidate channel; defaults to `stable`. |
+| `LOGIC_OPERATOR_IMAGE_DIGEST` | Optional expected `sha256:…` digest of the Logic `manager` container in the installed CSV. |
+
+Candidate installs use Manual approval and will not retarget an existing Logic
+Subscription. Use a clean cluster or a matching installation.
 
 ## Plugin Metadata Variables
 

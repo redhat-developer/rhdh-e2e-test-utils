@@ -28,6 +28,10 @@ if [[ "$logic_name" != logic-operator || -f "$MOCK_DIR/subscription" ]]; then
 fi
 case "$*" in
   whoami) echo tester ;;
+  "get subscription serverless-operator -n openshift-operators"|"get subscription logic-operator -n openshift-operators") ;;
+  "get csv -n openshift-operators -l operators.coreos.com/"*) echo Succeeded ;;
+  "get crd sonataflows.sonataflow.org"|"get namespace orchestrator") ;;
+  "config set-context --current --namespace=orchestrator") exit 1 ;;
   *"get catalogsource "*) echo '{"status":{"connectionState":{"lastObservedState":"READY"}}}' ;;
   *"create -f -") cat > "$MOCK_DIR/subscription" ;;
   *"get subscription logic-operator-rhel8 "*) ;;
@@ -43,6 +47,10 @@ case "$*" in
   *"get subscription serverless-operator "*json) echo "$serverless" ;;
   *"get subscription serverless-operator "*installedCSV*) echo serverless-operator.v1.0 ;;
   *"get subscription $logic_name "*installedCSV*)
+    if [[ "$CASE" == transient && ! -f "$MOCK_DIR/status-failed" ]]; then
+      touch "$MOCK_DIR/status-failed"
+      exit 1
+    fi
     if [[ -f "$MOCK_DIR/approved" ]]; then echo "$LOGIC_OPERATOR_STARTING_CSV"; fi ;;
   *"get subscription $logic_name "*installPlanRef*) echo plan-candidate ;;
   *"get subscription $logic_name "*json) echo "$logic" ;;
@@ -67,16 +75,18 @@ esac
 `,
     { mode: 0o700 },
   );
+  writeFileSync(join(dir, "sleep"), "#!/bin/bash\nexit 0\n", { mode: 0o700 });
   return {
     calls: () => readFileSync(join(dir, "calls"), "utf-8"),
     manifest: () => readFileSync(join(dir, "subscription"), "utf-8"),
-    run: (scenario = "candidate") =>
+    run: (
+      scenario = "candidate",
+      args = ["--install-logic-candidate"],
+      env: NodeJS.ProcessEnv = {},
+    ) =>
       spawnSync(
         "bash",
-        [
-          join(import.meta.dirname, "install-orchestrator.sh"),
-          "--install-logic-candidate",
-        ],
+        [join(import.meta.dirname, "install-orchestrator.sh"), ...args],
         {
           encoding: "utf-8",
           timeout: 5000,
@@ -91,6 +101,7 @@ esac
               LOGIC_OPERATOR_STARTING_CSV: csv,
               LOGIC_OPERATOR_IMAGE_DIGEST: digest,
             },
+            ...env,
           },
         },
       ),
@@ -167,4 +178,34 @@ test("rejects the legacy Logic package regardless of Subscription name", (t) => 
     /cannot install the Logic candidate alongside logic-operator-rhel8/,
   );
   assert.doesNotMatch(installer.calls(), /create -f -|patch installplan/);
+});
+
+test("retries a failed installed CSV lookup before reading the plan", (t) => {
+  const installer = candidateInstaller(t);
+  const result = installer.run("transient");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    installer.calls(),
+    /installedCSV[^\n]*\n[^\n]*installedCSV[^\n]*\n[^\n]*installPlanRef/,
+  );
+});
+
+test("optional candidate settings alone do not switch a GA install into candidate mode", (t) => {
+  for (const [channel, imageDigest] of [
+    ["candidate", ""],
+    ["", digest],
+  ]) {
+    const installer = candidateInstaller(t);
+    const result = installer.run("ga", ["orchestrator"], {
+      LOGIC_OPERATOR_SOURCE: "",
+      LOGIC_OPERATOR_STARTING_CSV: "",
+      LOGIC_OPERATOR_CHANNEL: channel,
+      LOGIC_OPERATOR_IMAGE_DIGEST: imageDigest,
+    });
+    assert.match(result.stderr, /Failed to set context/);
+    assert.doesNotMatch(
+      installer.calls(),
+      /get catalogsource|patch installplan/,
+    );
+  }
 });

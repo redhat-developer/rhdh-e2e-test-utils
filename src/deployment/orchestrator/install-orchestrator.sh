@@ -219,7 +219,10 @@ approve_initial_install_plan() {
   local expected_csv="$3"
   local plan installed plan_state
   for _ in $(seq 1 90); do
-    installed=$(oc -n "${namespace}" get subscription "${name}" -o jsonpath='{.status.installedCSV}') || return 1
+    if ! installed=$(oc -n "${namespace}" get subscription "${name}" -o jsonpath='{.status.installedCSV}' 2>/dev/null); then
+      sleep 10
+      continue
+    fi
     if [[ -n "${installed}" ]]; then
       if [[ "${installed}" != "${expected_csv}" ]]; then
         echo "ERROR: refusing to replace installed CSV ${installed} with ${expected_csv}" >&2
@@ -642,7 +645,7 @@ main() {
     return 1
   fi
 
-  if [[ -n "${LOGIC_OPERATOR_SOURCE:-}${LOGIC_OPERATOR_CHANNEL:-}${LOGIC_OPERATOR_STARTING_CSV:-}${LOGIC_OPERATOR_IMAGE_DIGEST:-}" ]]; then
+  if [[ -n "${LOGIC_OPERATOR_SOURCE:-}${LOGIC_OPERATOR_STARTING_CSV:-}" ]]; then
     install_candidate_operators
   else
     log::info "Checking Serverless operators..."

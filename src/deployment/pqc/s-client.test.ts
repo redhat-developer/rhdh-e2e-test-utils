@@ -81,6 +81,11 @@ function fakeOc(script: string): string {
 }
 
 function withFakeOc(script: string, run: () => void): void {
+  // The stand-in is a POSIX shell script; Windows has no /bin/sh.
+  if (process.platform === "win32") {
+    return;
+  }
+
   const previous = process.env.OC_PATH;
   process.env.OC_PATH = fakeOc(script);
   try {

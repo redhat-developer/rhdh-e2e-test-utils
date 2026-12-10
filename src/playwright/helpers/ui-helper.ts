@@ -43,7 +43,12 @@ export class UIhelper {
       const matches = this.page.locator(item);
       const count = await matches.count();
       for (let i = 0; i < count; i++) {
-        if (await matches.nth(i).isVisible().catch(() => false)) {
+        if (
+          await matches
+            .nth(i)
+            .isVisible()
+            .catch(() => false)
+        ) {
           return true;
         }
       }
@@ -453,9 +458,7 @@ export class UIhelper {
 
   async verifyCellsInTable(texts: (string | RegExp)[]) {
     for (const text of texts) {
-      const cellLocator = this.page
-        .getByRole("cell")
-        .filter({ hasText: text });
+      const cellLocator = this.page.getByRole("cell").filter({ hasText: text });
       const count = await cellLocator.count();
 
       if (count === 0) {

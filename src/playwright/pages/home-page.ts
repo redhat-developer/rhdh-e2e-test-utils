@@ -15,12 +15,13 @@ export class HomePage {
     this.uiHelper = new UIhelper(page);
   }
   async verifyQuickSearchBar(text: string) {
-    const searchBar = this.page.locator(
-      SEARCH_OBJECTS_COMPONENTS.ariaLabelSearch,
-    );
+    const searchBar = this.page
+      .getByRole("searchbox", { name: "Search" })
+      .or(this.page.locator(SEARCH_OBJECTS_COMPONENTS.ariaLabelSearch));
     await searchBar.waitFor();
     await searchBar.fill("");
-    await searchBar.type(text + "\n"); // '\n' simulates pressing the Enter key
+    await searchBar.pressSequentially(text);
+    await searchBar.press("Enter");
     await this.uiHelper.verifyLink(text);
   }
 
@@ -29,39 +30,29 @@ export class HomePage {
     quickAccessItem: string,
     expand = false,
   ) {
-    await this.page.waitForSelector(HOME_PAGE_COMPONENTS.MuiAccordion, {
-      state: "visible",
-    });
-
     const sectionLocator = this.page
-      .locator(HOME_PAGE_COMPONENTS.MuiAccordion)
+      .locator(HOME_PAGE_COMPONENTS.accordion)
       .filter({ hasText: section });
+    await expect(sectionLocator).toBeVisible();
 
     if (expand) {
       await sectionLocator.click();
-      await this.page.waitForTimeout(500);
     }
 
     const itemLocator = sectionLocator
-      .locator(`a div[class*="MuiListItemText-root"]`)
+      .getByRole("link")
       .filter({ hasText: quickAccessItem });
 
-    await itemLocator.waitFor({ state: "visible" });
-
-    const isVisible = itemLocator;
-    await expect(isVisible).toBeVisible();
+    await expect(itemLocator).toBeVisible();
   }
 
   async verifyVisitedCardContent(section: string) {
-    await this.page.waitForSelector(HOME_PAGE_COMPONENTS.MuiCard, {
-      state: "visible",
-    });
-
     const sectionLocator = this.page
-      .locator(HOME_PAGE_COMPONENTS.MuiCard)
+      .locator(HOME_PAGE_COMPONENTS.card)
       .filter({ hasText: section });
+    await expect(sectionLocator).toBeVisible();
 
-    const itemLocator = sectionLocator.locator(`li[class*="MuiListItem-root"]`);
+    const itemLocator = sectionLocator.getByRole("listitem");
     expect(await itemLocator.count()).toBeGreaterThanOrEqual(0);
   }
 }

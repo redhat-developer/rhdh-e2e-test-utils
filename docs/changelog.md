@@ -2,7 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.9] - Current
+## [2.2.10] - Current
+
+### Changed
+
+- Modernize `UIhelper` and shared page-object selectors toward Playwright role/label locators (RHIDP-18296). Drop unused MUI-class `UI_HELPER_ELEMENTS`, prefer `[role="progressbar"]` in `WAIT_OBJECTS`, replace `dispatchEvent("click")` with `locator.click()`, and remove hardcoded `waitForTimeout` from `openCatalogSidebar` / `HomePage`.
+- Rename `HOME_PAGE_COMPONENTS.MuiAccordion` / `MuiCard` to `accordion` / `card` (and similar MUI-prefixed keys in unused kubernetes maps). Public `UIhelper` method names (including `selectMuiBox`) are unchanged.
+- Harden `waitForLoad` so empty DOM after `goto` cannot pass before the SPA mounts its Loading progressbar; `loginAsKeycloakUser` waits for a Sign In control and uses a 60s popup timeout.
+- `isBtnVisible` matches accessible name or nested button text (global-header profile control is named "Settings" but displays the user name).
+
+### Fixed
+
+- Helm pod label selector no longer matches the PostgreSQL StatefulSet (`app.kubernetes.io/instance` alone). `scaleDownAndRestart` always scales back to 1 in a `finally` so a beforeAll abort cannot leave RHDH at 0 replicas.
+
+## [2.2.9]
 
 ### Fixed
 

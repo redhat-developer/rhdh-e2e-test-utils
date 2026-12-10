@@ -2,7 +2,7 @@
 
 Container sources for the OpenLDAP peer used by RHDH LDAP / PQC e2e.
 
-**Published image:** `quay.io/rhdh-test/security/openldap-ubi10.2:latest`
+**Published image:** `quay.io/rhdh-test/security:openldap-ubi10.2` (public)
 
 ## Why this image exists
 
@@ -22,19 +22,19 @@ We need OpenLDAP on a base image that ships **OpenSSL 3.5.5+** (UBI 10.2). UBI d
 Run from this directory:
 
 ```bash
-podman build -t quay.io/rhdh-test/security/openldap-ubi10.2:latest -f Containerfile .
-podman push quay.io/rhdh-test/security/openldap-ubi10.2:latest
+podman build -t quay.io/rhdh-test/security:openldap-ubi10.2 -f Containerfile .
+podman push quay.io/rhdh-test/security:openldap-ubi10.2
 ```
 
-Optional: pin OpenLDAP version with `--build-arg OPENLDAP_VERSION=2.6.10`.
+Keep the repository public so CI clusters can pull without a pull secret. Optional: pin OpenLDAP version with `--build-arg OPENLDAP_VERSION=2.6.10`.
 
 ### Sanity checks after build
 
 ```bash
-podman run --rm quay.io/rhdh-test/security/openldap-ubi10.2:latest openssl version
+podman run --rm quay.io/rhdh-test/security:openldap-ubi10.2 openssl version
 # expect OpenSSL 3.5.x
 
-podman run --rm --entrypoint ldd quay.io/rhdh-test/security/openldap-ubi10.2:latest \
+podman run --rm --entrypoint ldd quay.io/rhdh-test/security:openldap-ubi10.2 \
   /opt/openldap/libexec/slapd | grep -E 'libssl|libcrypto'
 ```
 

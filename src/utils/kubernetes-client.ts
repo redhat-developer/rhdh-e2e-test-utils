@@ -63,6 +63,18 @@ function isUnrecoverableWaitingState(
   );
 }
 
+/**
+ * Prefer `ErrImagePull: unauthorized: ...` over a bare reason so CI logs show
+ * why the pull failed (missing tag, unauthorized, etc.).
+ */
+function formatWaitingFailureReason(
+  reason: string,
+  waiting: k8s.V1ContainerStateWaiting,
+): string {
+  const message = waiting.message?.trim();
+  return message ? `${reason}: ${message}` : reason;
+}
+
 $.verbose = true;
 
 /**
@@ -870,7 +882,10 @@ class KubernetesClientHelper {
     for (const cs of pod.status?.initContainerStatuses || []) {
       const waiting = cs.state?.waiting;
       if (isUnrecoverableWaitingState(waiting)) {
-        return { reason: `Init:${waiting.reason}`, container: cs.name };
+        return {
+          reason: formatWaitingFailureReason(`Init:${waiting.reason}`, waiting),
+          container: cs.name,
+        };
       }
       if (
         cs.state?.terminated?.exitCode &&
@@ -887,7 +902,10 @@ class KubernetesClientHelper {
     for (const cs of pod.status?.containerStatuses || []) {
       const waiting = cs.state?.waiting;
       if (isUnrecoverableWaitingState(waiting)) {
-        return { reason: waiting.reason, container: cs.name };
+        return {
+          reason: formatWaitingFailureReason(waiting.reason, waiting),
+          container: cs.name,
+        };
       }
     }
 

@@ -2,7 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.9] - Current
+## [2.2.10] - Current
+
+### Added
+
+- `installOrchestratorCandidate()` installs the requested OpenShift Serverless Logic CSV from a candidate catalog. It approves only the initial InstallPlan and can verify the operator image digest.
+- Set `E2E_KEEP_NAMESPACES=true` to retain test namespaces in CI without skipping diagnostic log collection on failure.
+
+## [2.2.9]
 
 ### Fixed
 

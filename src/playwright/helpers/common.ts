@@ -215,14 +215,23 @@ export class LoginHelper {
     await this.page.goto("/");
     await this.uiHelper.waitForLoad(240000);
 
-    const popupPromise = this.page.waitForEvent("popup");
     const keycloakProviderBtn = this.page.getByRole("button", {
       name: /sign in using keycloak/i,
     });
+    const oidcSignInBtn = this.page.getByRole("button", {
+      name: "Sign In",
+      exact: true,
+    });
+
+    await expect(keycloakProviderBtn.or(oidcSignInBtn).first()).toBeVisible({
+      timeout: 240000,
+    });
+
+    const popupPromise = this.page.waitForEvent("popup", { timeout: 60_000 });
     if (await keycloakProviderBtn.isVisible().catch(() => false)) {
       await keycloakProviderBtn.click();
     } else {
-      await this.uiHelper.clickButton("Sign In");
+      await oidcSignInBtn.first().click();
     }
 
     const popup = await popupPromise;

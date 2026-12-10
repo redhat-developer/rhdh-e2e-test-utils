@@ -366,7 +366,8 @@ export class RHDHDeployment {
   private get _labelSelector(): string {
     return this.deploymentConfig.method === "operator"
       ? "rhdh.redhat.com/app=backstage-developer-hub"
-      : "app.kubernetes.io/instance in (redhat-developer-hub,developer-hub)";
+      : // Exclude Postgres (same instance label as the Hub Deployment).
+        "app.kubernetes.io/component=backstage,app.kubernetes.io/instance in (redhat-developer-hub,developer-hub)";
   }
 
   private get _deploymentLabelSelector(): string {
@@ -394,9 +395,12 @@ export class RHDHDeployment {
    */
   async scaleDownAndRestart(): Promise<void> {
     const namespace = this.deploymentConfig.namespace;
-    await $`oc scale deployment -l ${this._deploymentLabelSelector} --replicas=0 -n ${namespace}`;
-    await $`oc wait --for=delete pod -l ${this._labelSelector} -n ${namespace} --timeout=120s || true`;
-    await $`oc scale deployment -l ${this._deploymentLabelSelector} --replicas=1 -n ${namespace}`;
+    try {
+      await $`oc scale deployment -l ${this._deploymentLabelSelector} --replicas=0 -n ${namespace}`;
+      await $`oc wait --for=delete pod -l ${this._labelSelector} -n ${namespace} --timeout=120s || true`;
+    } finally {
+      await $`oc scale deployment -l ${this._deploymentLabelSelector} --replicas=1 -n ${namespace}`;
+    }
   }
 
   async waitUntilReady(timeout: number = 500): Promise<void> {

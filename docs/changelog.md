@@ -2,7 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.9] - Current
+## [2.2.10] - Current
+
+### Fixed
+
+- OpenLDAP helper defaults to the published public image `quay.io/rhdh-test/security:openldap-ubi10.2` instead of the non-existent nested repo `.../openldap-ubi10.2:latest` (RHDHBUGS-4186). Uses `imagePullPolicy: IfNotPresent` for the pinned tag.
+- `waitForPodsWithFailureDetection()` includes the container waiting message in thrown errors (e.g. `unauthorized` / `manifest unknown`) so image-pull failures are diagnosable from the failure text alone.
+
+## [2.2.9]
 
 ### Fixed
 

@@ -32,7 +32,7 @@ jobs:
           fi
 
           if [[ "$BRANCH" == release-* ]]; then
-            NPM_TAG="${BRANCH#release-}"
+            NPM_TAG="$BRANCH"
             PUBLISHED_VERSION=$(npm view @red-hat-developer-hub/e2e-test-utils version --tag "$NPM_TAG" 2>/dev/null || echo "0.0.0")
           else
             NPM_TAG="latest"

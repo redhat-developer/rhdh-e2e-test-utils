@@ -1,4 +1,5 @@
 import { readFile as defaultReadFile } from "node:fs/promises";
+import { stripTrailingLineEndings } from "./note-value.js";
 
 export interface SecretInput {
   value: string;
@@ -38,21 +39,22 @@ export async function readSecretInput(
   const bytes = fromFile
     ? await (options.readFile ?? defaultReadFile)(options.fromFile!)
     : await readStdin(stdin);
-  let value: string;
+  let decoded: string;
   try {
-    value = new TextDecoder("utf-8", {
+    decoded = new TextDecoder("utf-8", {
       fatal: true,
       ignoreBOM: true,
     }).decode(bytes);
   } catch {
     throw new Error("Secret input must be valid UTF-8");
   }
-  if (bytes.length === 0 && options.allowEmpty !== true) {
+  const value = fromFile ? decoded : stripTrailingLineEndings(decoded);
+  if (value.length === 0 && options.allowEmpty !== true) {
     throw new Error("Empty secret input requires --allow-empty");
   }
   return {
     value,
-    byteLength: bytes.length,
+    byteLength: fromFile ? bytes.length : Buffer.byteLength(value, "utf8"),
     storage: fromFile ? "attachment" : "note",
   };
 }

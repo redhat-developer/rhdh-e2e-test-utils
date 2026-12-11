@@ -38,6 +38,54 @@ test("reads stdin when selected and rejects a second input source", async () => 
   );
 });
 
+test("strips trailing line endings from note-backed stdin values", async () => {
+  for (const suffix of ["\n", "\r\n", "\n\n"]) {
+    const result = await readSecretInput({
+      fromStdin: true,
+      stdin: Readable.from([Buffer.from(`synthetic${suffix}`)]),
+    });
+    assert.deepEqual(result, {
+      value: "synthetic",
+      byteLength: 9,
+      storage: "note",
+    });
+  }
+
+  const multiline = await readSecretInput({
+    fromStdin: true,
+    stdin: Readable.from([Buffer.from("line one\nline two\n")]),
+  });
+  assert.equal(multiline.value, "line one\nline two");
+});
+
+test("preserves trailing line endings in attachment files", async () => {
+  const result = await readSecretInput({
+    fromFile: "secret.pem",
+    readFile: async () => Buffer.from("-----BEGIN KEY-----\nkey\n", "utf8"),
+  });
+
+  assert.equal(result.value, "-----BEGIN KEY-----\nkey\n");
+  assert.equal(result.storage, "attachment");
+});
+
+test("requires explicit confirmation when stdin contains only line endings", async () => {
+  await assert.rejects(
+    () =>
+      readSecretInput({
+        fromStdin: true,
+        stdin: Readable.from([Buffer.from("\n")]),
+      }),
+    /allow-empty/i,
+  );
+
+  const result = await readSecretInput({
+    fromStdin: true,
+    allowEmpty: true,
+    stdin: Readable.from([Buffer.from("\n")]),
+  });
+  assert.deepEqual(result, { value: "", byteLength: 0, storage: "note" });
+});
+
 test("rejects terminal stdin before waiting for input", async () => {
   let iterated = false;
   const terminalStdin = {

@@ -224,6 +224,84 @@ test("reads complete list results without fetching each note again", async () =>
   );
 });
 
+test("strips trailing line endings from note-backed values and keeps interior lines", async () => {
+  const runner: BitwardenCommandRunner = async (_command, args) => {
+    if (args[0] === "--version") return result("2026.5.0");
+    if (args[0] === "status")
+      return result(JSON.stringify({ status: "unlocked" }));
+    if (args[0] === "sync") return result();
+    if (args[1] === "collections") {
+      return result(
+        JSON.stringify([
+          {
+            id: "collection-id",
+            name: "Rhdh Qe Ci Secrets",
+            organizationId: "org-id",
+          },
+        ]),
+      );
+    }
+    if (args[1] === "items") {
+      return result(
+        JSON.stringify([
+          {
+            id: "single-id",
+            name: "global/VAULT_AWS",
+            notes: "synthetic-aws\r\n",
+            type: 2,
+            collectionIds: ["collection-id"],
+            organizationId: "org-id",
+          },
+          {
+            id: "multiline-id",
+            name: "global/VAULT_PEM",
+            notes: "line one\nline two\n\n",
+            type: 2,
+            collectionIds: ["collection-id"],
+            organizationId: "org-id",
+          },
+        ]),
+      );
+    }
+    throw new Error(`Unexpected command: ${args.join(" ")}`);
+  };
+
+  const secrets = await new BitwardenClient({
+    env: { BW_SESSION: "synthetic-session" },
+    runner,
+  }).read("rhdh-qe", [selectors[0]!]);
+
+  assert.deepEqual(
+    secrets.map(({ name, value }) => ({ name, value })),
+    [
+      { name: "global/VAULT_AWS", value: "synthetic-aws" },
+      { name: "global/VAULT_PEM", value: "line one\nline two" },
+    ],
+  );
+});
+
+test("accepts an attachment item whose notes field is absent", async () => {
+  const contents = "-----BEGIN CERTIFICATE-----\nline\n";
+  const runner = attachmentRunner(
+    {
+      id: "item-id",
+      name: "global/VAULT_CERT_PEM",
+      type: 2,
+      collectionIds: ["collection-id"],
+      organizationId: "org-id",
+      attachments: [{ id: "attachment-id", fileName: "VAULT_CERT_PEM" }],
+    },
+    result(contents),
+  );
+
+  const [secret] = await new BitwardenClient({
+    env: { BW_SESSION: "synthetic-session" },
+    runner,
+  }).read("rhdh-qe", [attachmentSelector()]);
+
+  assert.equal(secret?.value, contents);
+});
+
 test("rejects duplicate exact item names before returning secrets", async () => {
   const runner: BitwardenCommandRunner = async (_command, args) => {
     if (args[0] === "--version") return result("2026.5.0");
@@ -545,7 +623,7 @@ test("rejects non-string note metadata on attachment-backed items", async () => 
       assert(error instanceof Error);
       assert.equal(
         error.message,
-        "Bitwarden item notes must be null or empty when an attachment is present for global/",
+        "Bitwarden item global/VAULT_CERT_PEM has notes and an attachment; notes must be absent or empty (selector global/)",
       );
       assert.doesNotMatch(error.message, /synthetic-attachment/);
       return true;
@@ -815,6 +893,80 @@ test("updates and verifies a note-backed rotation item without changing its meta
   assert.equal(updated.revisionDate, "2026-09-10T11:00:00.000Z");
 });
 
+test("rewrites a stored note that differs only by a trailing line ending", async () => {
+  let value = "new-value\r\n";
+  let revision = "revision-1";
+  const editInputs: string[] = [];
+  const runner: BitwardenCommandRunner = async (_command, args, options) => {
+    if (args[0] === "--version") return result("2026.5.0");
+    if (args[0] === "status")
+      return result(JSON.stringify({ status: "unlocked" }));
+    if (args[0] === "sync") return result();
+    if (args[1] === "collections") {
+      return result(
+        JSON.stringify([
+          {
+            id: "collection-id",
+            name: "Rhdh Qe Ci Secrets",
+            organizationId: "org-id",
+          },
+        ]),
+      );
+    }
+    if (args[1] === "items") return result(JSON.stringify([{ id: "item-id" }]));
+    if (args[0] === "get" && args[1] === "item") {
+      return result(
+        JSON.stringify({
+          id: "item-id",
+          name: "rhdh/test",
+          notes: value,
+          type: 2,
+          collectionIds: ["collection-id"],
+          organizationId: "org-id",
+          revisionDate: revision,
+        }),
+      );
+    }
+    if (args[0] === "edit" && args[1] === "item" && args[2] === "item-id") {
+      const payload = JSON.parse(
+        Buffer.from(options?.input ?? "", "base64").toString("utf8"),
+      ) as Record<string, unknown>;
+      editInputs.push(String(payload.notes));
+      value = "new-value";
+      revision = "revision-2";
+      return result(
+        JSON.stringify({
+          id: "item-id",
+          name: "rhdh/test",
+          notes: value,
+          type: 2,
+          collectionIds: ["collection-id"],
+          organizationId: "org-id",
+          revisionDate: revision,
+        }),
+      );
+    }
+    throw new Error(`Unexpected command: ${args.join(" ")}`);
+  };
+
+  const client = new BitwardenClient({
+    env: { BW_SESSION: "synthetic-session" },
+    runner,
+  });
+  const existing = await client.readItem("rhdh-qe", "rhdh/test");
+  assert.equal(existing.value, "new-value");
+
+  const updated = await client.updateItem(existing, "new-value\n");
+
+  assert.deepEqual(editInputs, ["new-value"]);
+  assert.equal(updated.value, "new-value");
+  assert.equal(updated.revisionDate, "revision-2");
+
+  const unchanged = await client.updateItem(updated, "new-value");
+  assert.equal(unchanged.revisionDate, "revision-2");
+  assert.deepEqual(editInputs, ["new-value"]);
+});
+
 test("rejects a note update whose mutation response contains the old value", async () => {
   let reads = 0;
   const runner: BitwardenCommandRunner = async (_command, args) => {
@@ -1007,6 +1159,48 @@ test("creates a note-backed item and verifies it without putting the value in ar
     ),
     true,
   );
+});
+
+test("stores note values without trailing line endings", async () => {
+  let createPayload: Record<string, unknown> | undefined;
+  const runner: BitwardenCommandRunner = async (_command, args, options) => {
+    if (args[0] === "--version") return result("2026.5.0");
+    if (args[0] === "status")
+      return result(JSON.stringify({ status: "unlocked" }));
+    if (args[0] === "sync") return result();
+    if (args[0] === "list" && args[1] === "collections") {
+      return result(
+        JSON.stringify([
+          {
+            id: "collection-id",
+            name: "Rhdh Qe Ci Secrets",
+            organizationId: "org-id",
+          },
+        ]),
+      );
+    }
+    if (args[0] === "create" && args[1] === "item") {
+      createPayload = JSON.parse(
+        Buffer.from(options?.input ?? "", "base64").toString("utf8"),
+      ) as Record<string, unknown>;
+      return result(
+        JSON.stringify({
+          ...createPayload,
+          id: "created-item-id",
+          revisionDate: "revision-1",
+        }),
+      );
+    }
+    throw new Error(`Unexpected command: ${args.join(" ")}`);
+  };
+
+  const created = await new BitwardenClient({
+    env: { BW_SESSION: "synthetic-session" },
+    runner,
+  }).createItem("rhdh-qe", "rhdh/test", "new-value\n", "note");
+
+  assert.equal(created.value, "new-value");
+  assert.equal(createPayload?.notes, "new-value");
 });
 
 test("does not hide attachment cleanup failure after a provider write", async () => {

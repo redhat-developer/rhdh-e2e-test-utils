@@ -104,6 +104,20 @@ read the input, and print the value-free plan without writing either provider.
 `--from-stdin` creates or updates a note-backed item. Use exactly one input
 source. `--allow-empty` is required for an empty value.
 
+### Value normalization
+
+Note-backed items hold values, not files: trailing `\r`/`\n` characters added
+by `echo` or `cat` are not part of the value and break environment consumers
+such as the AWS CLI. The CLI strips trailing line endings from note-backed
+values on write and when reading existing items; interior newlines in
+multiline values are preserved. Attachment-backed items are stored and
+returned byte-for-byte, so use `--from-file` for content that must keep its
+final newline, such as a PEM bundle.
+
+An attachment-backed item must not carry notes. Bitwarden may omit the notes
+field, or return `null` or an empty string; all three are accepted. A
+non-empty note is rejected because `bw` cannot represent both forms unambiguously.
+
 ### Create
 
 ```bash

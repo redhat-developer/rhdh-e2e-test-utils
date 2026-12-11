@@ -1,7 +1,7 @@
 /* eslint-disable playwright/expect-expect -- node:test assertions */
 
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -90,6 +90,38 @@ test("dry-run creates one value-free plan and performs no writes", async () => {
     },
   });
   assert.deepEqual(calls, ["bitwarden-find"]);
+});
+
+test("normalizes trailing line endings before writing either provider", async () => {
+  let bitwardenValue: string | undefined;
+  let gsmValue: string | undefined;
+  const result = await executeMutation({
+    command: "update",
+    collection: "rhdh-qe",
+    bitwardenPath: "rhdh/test",
+    fromStdin: true,
+    stdin: ["new-value\r\n"],
+    bitwarden: {
+      findItem: async () => item("old-value"),
+      createItem: async () => item("new-value"),
+      updateItem: async (_item, value) => {
+        bitwardenValue = value;
+        return item(value);
+      },
+      deleteItem: async () => undefined,
+    },
+    gsm: gsm({
+      exists: async () => true,
+      update: async (_collection, _name, snapshotPath) => {
+        gsmValue = await readFile(snapshotPath, "utf8");
+      },
+    }),
+  });
+
+  assert.equal(result.state, "applied");
+  assert.equal(result.plan.byteLength, 9);
+  assert.equal(bitwardenValue, "new-value");
+  assert.equal(gsmValue, "new-value");
 });
 
 test("decodes GSM dot encoding only for Bitwarden lookups", async () => {

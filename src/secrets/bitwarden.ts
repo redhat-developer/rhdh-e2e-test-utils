@@ -7,6 +7,7 @@ import {
   type ReadableCollectionId,
 } from "./config.js";
 import { createTemporarySecretFile } from "./temporary-secret.js";
+import { stripTrailingLineEndings } from "./note-value.js";
 
 export interface BitwardenCommandRunner {
   (
@@ -167,6 +168,8 @@ export class BitwardenClient {
     value: string,
     storage: BitwardenSecretStorage,
   ): Promise<BitwardenSecretItem> {
+    const storedValue =
+      storage === "note" ? stripTrailingLineEndings(value) : value;
     const mapping = getCollectionMapping(collectionId);
     await this.ensureSession();
     await this.runOrThrow(["sync"], "Bitwarden sync failed");
@@ -177,7 +180,7 @@ export class BitwardenClient {
     const payload = this.itemPayload({
       name,
       collection,
-      notes: storage === "note" ? value : null,
+      notes: storage === "note" ? storedValue : null,
       attachments: [],
     });
     const encoded = this.encodeItem(payload);
@@ -219,7 +222,7 @@ export class BitwardenClient {
               true,
             )
           : await this.refreshItemById(createdId, collection, name);
-      if (verified.value !== value || verified.storage !== storage) {
+      if (verified.value !== storedValue || verified.storage !== storage) {
         throw new Error(`Bitwarden read-back verification failed: ${name}`);
       }
       return verified;
@@ -253,17 +256,19 @@ export class BitwardenClient {
     value: string,
     storage: BitwardenSecretStorage = item.storage,
   ): Promise<BitwardenSecretItem> {
+    const storedValue =
+      storage === "note" ? stripTrailingLineEndings(value) : value;
     const current = await this.refreshItem(item);
     if (current.revisionDate !== item.revisionDate) {
       throw new Error(`Bitwarden item changed before update: ${item.name}`);
     }
     item = current;
-    if (item.value === value && item.storage === storage) return item;
+    if (item.value === storedValue && item.storage === storage) return item;
 
     if (item.storage === storage && item.storage === "note") {
       const edited = await this.editItem(
         item.id,
-        this.updatedItemPayload(item, value, "note"),
+        this.updatedItemPayload(item, storedValue, "note"),
         item.name,
       );
       const updatedValue = parseJson(
@@ -277,7 +282,7 @@ export class BitwardenClient {
         item.name,
         true,
       );
-      if (updated.value !== value || updated.storage !== "note") {
+      if (updated.value !== storedValue || updated.storage !== "note") {
         throw new Error(
           `Bitwarden read-back verification failed: ${item.name}`,
         );
@@ -286,13 +291,13 @@ export class BitwardenClient {
     }
 
     if (item.storage === storage && item.storage === "attachment") {
-      return this.updateAttachment(item, value);
+      return this.updateAttachment(item, storedValue);
     }
 
     if (storage === "attachment") {
-      return this.convertNoteToAttachment(item, value);
+      return this.convertNoteToAttachment(item, storedValue);
     }
-    return this.convertAttachmentToNote(item, value);
+    return this.convertAttachmentToNote(item, storedValue);
   }
 
   private async resolveCollection(
@@ -505,7 +510,7 @@ export class BitwardenClient {
       const item: BitwardenSecretItem = {
         id,
         name: value.name,
-        value: value.notes,
+        value: stripTrailingLineEndings(value.notes),
         storage: "note",
         revisionDate:
           typeof value.revisionDate === "string" ? value.revisionDate : "",
@@ -516,13 +521,13 @@ export class BitwardenClient {
       return item;
     }
     if (
+      value.notes !== undefined &&
       value.notes !== null &&
       (typeof value.notes !== "string" || value.notes.length > 0)
     ) {
+      const selector = label === value.name ? "" : ` (selector ${label})`;
       throw new Error(
-        requireRevision
-          ? `Bitwarden item notes must be empty with an attachment: ${value.name}`
-          : `Bitwarden item notes must be null or empty when an attachment is present for ${label}`,
+        `Bitwarden item ${value.name} has notes and an attachment; notes must be absent or empty${selector}`,
       );
     }
     if (attachment.fileName !== attachmentFileName(value.name)) {

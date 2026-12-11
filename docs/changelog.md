@@ -2,7 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.11] - Current
+## [2.2.12] - Current
+
+### Fixed
+
+- Note-backed secret values are normalized: trailing `\r`/`\n` characters added by `echo` or `cat` are stripped on write and when reading existing items. This fixes `rhdh-e2e-secrets exec` failing on AWS credentials stored with a trailing newline, because the child environment now receives the same value as `$(cat file)`. Interior newlines in multiline values are preserved, and attachment-backed values remain byte-exact.
+- Attachment-backed Bitwarden items are accepted when `bw` omits the `notes` field (it does so for `null`), and the notes-plus-attachment error now names the failing item instead of only the selector prefix.
+
+## [2.2.11]
 
 ### Added
 

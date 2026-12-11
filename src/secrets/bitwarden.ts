@@ -263,7 +263,9 @@ export class BitwardenClient {
       throw new Error(`Bitwarden item changed before update: ${item.name}`);
     }
     item = current;
-    if (item.value === storedValue && item.storage === storage) return item;
+    const currentValue =
+      item.storage === "note" ? this.storedNote(item) : item.value;
+    if (item.storage === storage && currentValue === storedValue) return item;
 
     if (item.storage === storage && item.storage === "note") {
       const edited = await this.editItem(
@@ -282,7 +284,11 @@ export class BitwardenClient {
         item.name,
         true,
       );
-      if (updated.value !== storedValue || updated.storage !== "note") {
+      if (
+        updated.value !== storedValue ||
+        updated.storage !== "note" ||
+        this.storedNote(updated) !== storedValue
+      ) {
         throw new Error(
           `Bitwarden read-back verification failed: ${item.name}`,
         );
@@ -473,6 +479,16 @@ export class BitwardenClient {
       label,
       requireRevision,
     );
+  }
+
+  /**
+   * The note exactly as stored, before trailing line endings are stripped.
+   * Comparing against this keeps a rewrite possible when the stored note is
+   * dirty and the requested value is already the normalized form.
+   */
+  private storedNote(item: BitwardenSecretItem): string {
+    const notes = item.raw.notes;
+    return typeof notes === "string" ? notes : item.value;
   }
 
   private async parseItem(

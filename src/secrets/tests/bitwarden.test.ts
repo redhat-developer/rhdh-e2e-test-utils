@@ -893,6 +893,80 @@ test("updates and verifies a note-backed rotation item without changing its meta
   assert.equal(updated.revisionDate, "2026-09-10T11:00:00.000Z");
 });
 
+test("rewrites a stored note that differs only by a trailing line ending", async () => {
+  let value = "new-value\r\n";
+  let revision = "revision-1";
+  const editInputs: string[] = [];
+  const runner: BitwardenCommandRunner = async (_command, args, options) => {
+    if (args[0] === "--version") return result("2026.5.0");
+    if (args[0] === "status")
+      return result(JSON.stringify({ status: "unlocked" }));
+    if (args[0] === "sync") return result();
+    if (args[1] === "collections") {
+      return result(
+        JSON.stringify([
+          {
+            id: "collection-id",
+            name: "Rhdh Qe Ci Secrets",
+            organizationId: "org-id",
+          },
+        ]),
+      );
+    }
+    if (args[1] === "items") return result(JSON.stringify([{ id: "item-id" }]));
+    if (args[0] === "get" && args[1] === "item") {
+      return result(
+        JSON.stringify({
+          id: "item-id",
+          name: "rhdh/test",
+          notes: value,
+          type: 2,
+          collectionIds: ["collection-id"],
+          organizationId: "org-id",
+          revisionDate: revision,
+        }),
+      );
+    }
+    if (args[0] === "edit" && args[1] === "item" && args[2] === "item-id") {
+      const payload = JSON.parse(
+        Buffer.from(options?.input ?? "", "base64").toString("utf8"),
+      ) as Record<string, unknown>;
+      editInputs.push(String(payload.notes));
+      value = "new-value";
+      revision = "revision-2";
+      return result(
+        JSON.stringify({
+          id: "item-id",
+          name: "rhdh/test",
+          notes: value,
+          type: 2,
+          collectionIds: ["collection-id"],
+          organizationId: "org-id",
+          revisionDate: revision,
+        }),
+      );
+    }
+    throw new Error(`Unexpected command: ${args.join(" ")}`);
+  };
+
+  const client = new BitwardenClient({
+    env: { BW_SESSION: "synthetic-session" },
+    runner,
+  });
+  const existing = await client.readItem("rhdh-qe", "rhdh/test");
+  assert.equal(existing.value, "new-value");
+
+  const updated = await client.updateItem(existing, "new-value\n");
+
+  assert.deepEqual(editInputs, ["new-value"]);
+  assert.equal(updated.value, "new-value");
+  assert.equal(updated.revisionDate, "revision-2");
+
+  const unchanged = await client.updateItem(updated, "new-value");
+  assert.equal(unchanged.revisionDate, "revision-2");
+  assert.deepEqual(editInputs, ["new-value"]);
+});
+
 test("rejects a note update whose mutation response contains the old value", async () => {
   let reads = 0;
   const runner: BitwardenCommandRunner = async (_command, args) => {

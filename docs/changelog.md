@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `searchInputPlaceholder` / `searchInputAriaLabel` use `{ exact: true }` so they no longer match `Search...` or `Clear Search`.
 - Helm pod label selector no longer matches the PostgreSQL StatefulSet (`app.kubernetes.io/instance` alone). `scaleDownAndRestart` always scales back to 1 in a `finally` so a beforeAll abort cannot leave RHDH at 0 replicas.
 
 ## [2.2.9]

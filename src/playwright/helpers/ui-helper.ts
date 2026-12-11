@@ -97,11 +97,13 @@ export class UIhelper {
    * @param searchText - The text to be entered into the search input field.
    */
   async searchInputPlaceholder(searchText: string) {
-    await this.page.getByPlaceholder("Search").fill(searchText);
+    await this.page
+      .getByPlaceholder("Search", { exact: true })
+      .fill(searchText);
   }
 
   async searchInputAriaLabel(searchText: string) {
-    await this.page.getByLabel("Search").fill(searchText);
+    await this.page.getByLabel("Search", { exact: true }).fill(searchText);
   }
 
   async pressTab() {

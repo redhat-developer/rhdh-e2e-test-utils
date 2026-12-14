@@ -133,9 +133,11 @@ export class UIhelper {
     return button;
   }
 
-  /** Clicks a toggle button by accessible name when aria-pressed is false. */
+  /** Clicks a toggle button by its `title` attribute when aria-pressed is false. */
   async clickBtnByTitleIfNotPressed(title: string) {
-    const button = this.page.getByRole("button", { name: title });
+    const button = this.page
+      .getByRole("button")
+      .and(this.page.getByTitle(title, { exact: true }));
     const isPressed = await button.getAttribute("aria-pressed");
 
     if (isPressed === "false") {
@@ -262,10 +264,12 @@ export class UIhelper {
     }
   }
 
-  /** True if a button with the given accessible name is visible. */
+  /** True if a button with the given `title` attribute is visible. */
   async isBtnVisibleByTitle(text: string): Promise<boolean> {
     return await this.isLocatorVisible(
-      this.page.getByRole("button", { name: text }),
+      this.page
+        .getByRole("button")
+        .and(this.page.getByTitle(text, { exact: true })),
     );
   }
 

@@ -1,7 +1,4 @@
-import {
-  HOME_PAGE_COMPONENTS,
-  SEARCH_OBJECTS_COMPONENTS,
-} from "../page-objects/page-obj.js";
+import { HOME_PAGE_COMPONENTS } from "../page-objects/page-obj.js";
 import { UIhelper } from "../helpers/ui-helper.js";
 import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
@@ -15,9 +12,7 @@ export class HomePage {
     this.uiHelper = new UIhelper(page);
   }
   async verifyQuickSearchBar(text: string) {
-    const searchBar = this.page
-      .getByRole("searchbox", { name: "Search" })
-      .or(this.page.locator(SEARCH_OBJECTS_COMPONENTS.ariaLabelSearch));
+    const searchBar = this.page.getByLabel("Search", { exact: true });
     await searchBar.waitFor();
     await searchBar.fill("");
     await searchBar.pressSequentially(text);
@@ -53,6 +48,6 @@ export class HomePage {
     await expect(sectionLocator).toBeVisible();
 
     const itemLocator = sectionLocator.getByRole("listitem");
-    expect(await itemLocator.count()).toBeGreaterThanOrEqual(0);
+    await expect(itemLocator.first()).toBeVisible();
   }
 }

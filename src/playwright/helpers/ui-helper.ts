@@ -4,6 +4,7 @@ import {
   UI_HELPER_ELEMENTS,
   WAIT_OBJECTS,
 } from "../page-objects/global-obj.js";
+import { HOME_PAGE_COMPONENTS } from "../page-objects/page-obj.js";
 import type { SidebarTabs } from "./navbar.js";
 
 export class UIhelper {
@@ -40,15 +41,8 @@ export class UIhelper {
 
   private async isAnyLoadingIndicatorVisible(): Promise<boolean> {
     for (const item of Object.values(WAIT_OBJECTS)) {
-      const matches = this.page.locator(item);
-      const count = await matches.count();
-      for (let i = 0; i < count; i++) {
-        if (
-          await matches
-            .nth(i)
-            .isVisible()
-            .catch(() => false)
-        ) {
+      for (const el of await this.page.locator(item).all()) {
+        if (await el.isVisible().catch(() => false)) {
           return true;
         }
       }
@@ -139,6 +133,7 @@ export class UIhelper {
     return button;
   }
 
+  /** Clicks a toggle button by accessible name when aria-pressed is false. */
   async clickBtnByTitleIfNotPressed(title: string) {
     const button = this.page.getByRole("button", { name: title });
     const isPressed = await button.getAttribute("aria-pressed");
@@ -191,11 +186,7 @@ export class UIhelper {
     let linkLocator: Locator;
 
     if (typeof options === "string") {
-      // Menuitem (e.g. profile) or link.
-      linkLocator = this.page
-        .getByRole("menuitem", { name: options })
-        .or(this.page.getByRole("link", { name: options }))
-        .first();
+      linkLocator = this.page.getByRole("link", { name: options }).first();
     } else if ("href" in options) {
       linkLocator = this.page.locator(`a[href="${options.href}"]`).first();
     } else {
@@ -264,25 +255,25 @@ export class UIhelper {
         state: "visible",
         timeout,
       });
-      return locator.first().isVisible();
+      return true;
     } catch (error) {
       if (force) throw error;
       return false;
     }
   }
 
+  /** True if a button with the given accessible name is visible. */
   async isBtnVisibleByTitle(text: string): Promise<boolean> {
     return await this.isLocatorVisible(
-      this.page.getByRole("button").and(this.page.locator(`[title="${text}"]`)),
+      this.page.getByRole("button", { name: text }),
     );
   }
 
   async isBtnVisible(text: string): Promise<boolean> {
-    // Accessible name, or nested text (e.g. profile button named "Settings").
+    // Same semantics as the old `button:has-text(...)` — match visible text, not
+    // accessible name (e.g. global-header profile is named "Settings").
     return await this.isLocatorVisible(
-      this.page
-        .getByRole("button", { name: text })
-        .or(this.page.getByRole("button").filter({ hasText: text })),
+      this.page.getByRole("button").filter({ hasText: text }),
     );
   }
 
@@ -446,10 +437,7 @@ export class UIhelper {
 
   async waitForTitle(text: string, level: number = 1) {
     await this.page
-      .getByRole("heading", {
-        name: text,
-        level: level as 1 | 2 | 3 | 4 | 5 | 6,
-      })
+      .getByRole("heading", { name: text, level })
       .waitFor({ state: "visible" });
   }
 
@@ -556,19 +544,17 @@ export class UIhelper {
 
   private cardByHeading(cardHeading: string): Locator {
     return this.page
-      .locator("div")
+      .locator(HOME_PAGE_COMPONENTS.card)
       .filter({
         has: this.page.getByText(cardHeading, { exact: true }),
       })
-      .filter({ has: this.page.locator("a, button, p") })
       .first();
   }
 
   private cardByText(cardText: string): Locator {
     return this.page
-      .locator("div")
+      .locator(HOME_PAGE_COMPONENTS.card)
       .filter({ has: this.page.getByText(cardText) })
-      .filter({ has: this.page.getByRole("button") })
       .first();
   }
 

@@ -1,6 +1,7 @@
 export const WAIT_OBJECTS = {
   progressBar: '[role="progressbar"]',
-  buttonSpinner: '[class*="ButtonSpinner"], [class*="ButtonIconSpinner"]',
+  // Prefer the common MUI button progress indicator class (avoid locator unions).
+  buttonSpinner: '[class*="ButtonSpinner"]',
   alertSpinner: '[class*="AlertSpinner"]',
 };
 

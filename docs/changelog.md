@@ -6,15 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- Modernize `UIhelper` and shared page-object selectors toward Playwright role/label locators (RHIDP-18296). Drop unused MUI-class `UI_HELPER_ELEMENTS`, prefer `[role="progressbar"]` in `WAIT_OBJECTS`, replace `dispatchEvent("click")` with `locator.click()`, and remove hardcoded `waitForTimeout` from `openCatalogSidebar` / `HomePage`.
-- Rename `HOME_PAGE_COMPONENTS.MuiAccordion` / `MuiCard` to `accordion` / `card` (and similar MUI-prefixed keys in unused kubernetes maps). Public `UIhelper` method names (including `selectMuiBox`) are unchanged.
-- Harden `waitForLoad` so empty DOM after `goto` cannot pass before the SPA mounts its Loading progressbar; `loginAsKeycloakUser` waits for a Sign In control and uses a 60s popup timeout.
-- `isBtnVisible` matches accessible name or nested button text (global-header profile control is named "Settings" but displays the user name).
+- Modernize `UIhelper` and shared page-object selectors toward Playwright role/label locators (RHIDP-18296). Public method names are unchanged. `HOME_PAGE_COMPONENTS.MuiAccordion` / `MuiCard` are renamed to `accordion` / `card`.
+- Harden `waitForLoad` so an empty DOM after `goto` cannot pass before the SPA mounts. `loginAsKeycloakUser` waits for a Sign In control and uses a 60s popup timeout.
 
 ### Fixed
 
 - `searchInputPlaceholder` / `searchInputAriaLabel` use `{ exact: true }` so they no longer match `Search...` or `Clear Search`.
-- Helm pod label selector no longer matches the PostgreSQL StatefulSet (`app.kubernetes.io/instance` alone). `scaleDownAndRestart` always scales back to 1 in a `finally` so a beforeAll abort cannot leave RHDH at 0 replicas.
+- Helm pod label selector no longer matches the PostgreSQL StatefulSet (`app.kubernetes.io/instance` alone). `scaleDownAndRestart` always scales RHDH back to 1 in a `finally` so a beforeAll abort cannot leave the deployment at 0 replicas.
 
 ## [2.2.9]
 

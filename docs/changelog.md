@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.10] - Current
+## [2.2.12] - Current
 
 ### Changed
 
@@ -13,6 +13,19 @@ All notable changes to this project will be documented in this file.
 
 - `searchInputPlaceholder` / `searchInputAriaLabel` use `{ exact: true }` so they no longer match `Search...` or `Clear Search`.
 - Helm pod label selector no longer matches the PostgreSQL StatefulSet (`app.kubernetes.io/instance` alone). `scaleDownAndRestart` always scales RHDH back to 1 in a `finally` so a beforeAll abort cannot leave the deployment at 0 replicas.
+
+## [2.2.11]
+
+### Added
+
+- New `./pqc` export: `TLS_GROUPS` (`X25519` / `X25519MLKEM768`) plus `runOpensslSClientFromRhdhPod()`, `resolvedKeyExchangeGroup()` and `parseOpensslSClientOutput()` helpers that run `openssl s_client` inside the RHDH hub pod to verify hybrid post-quantum TLS 1.3 handshakes against in-cluster Services (east-west, no Route involved). The hub pod is resolved by label for both the Helm and Operator installs; pass `method: rhdh.deploymentConfig.method` so the operator selector is used when the install method comes from `configure({ method: "operator" })` rather than `INSTALLATION_METHOD`. Failing to find the pod or to run the command now throws instead of returning a clean-looking handshake result.
+
+## [2.2.10]
+
+### Added
+
+- `installOrchestratorCandidate()` installs the requested OpenShift Serverless Logic CSV from a candidate catalog. It approves only the initial InstallPlan and can verify the operator image digest.
+- Set `E2E_KEEP_NAMESPACES=true` to retain test namespaces in CI without skipping diagnostic log collection on failure.
 
 ## [2.2.9]
 

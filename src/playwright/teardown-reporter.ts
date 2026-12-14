@@ -20,7 +20,7 @@ import { getTeardownNamespaces } from "./teardown-namespaces.js";
  * (e.g., interrupted runs, maxFailures).
  *
  * Diagnostic log collection runs always (CI and local).
- * Namespace deletion only runs when process.env.CI === "true".
+ * Namespace deletion runs with CI=true unless E2E_KEEP_NAMESPACES=true.
  *
  * By default, deletes the namespace matching the project name.
  * For custom namespaces, consumers can register them via registerTeardownNamespace().
@@ -119,7 +119,10 @@ export default class TeardownReporter implements Reporter {
 
     // Retry + catch to avoid crashing Playwright if the cluster becomes unreachable.
     const maxAttempts = 2;
-    if (process.env.CI === "true") {
+    if (
+      process.env.CI === "true" &&
+      process.env.E2E_KEEP_NAMESPACES !== "true"
+    ) {
       for (const ns of namespaces) {
         console.log(
           `[TeardownReporter] Deleting namespace "${ns}" (project: ${projectName})`,

@@ -10,6 +10,7 @@ Complete API documentation for all exports from `@red-hat-developer-hub/e2e-test
 | [`/playwright-config`](/api/playwright/base-config) | Base Playwright configuration |
 | [`/rhdh`](/api/deployment/rhdh-deployment) | RHDHDeployment class |
 | [`/keycloak`](/api/deployment/keycloak-helper) | KeycloakHelper class |
+| [`/pqc`](/api/deployment/pqc) | Post-quantum TLS handshake helpers |
 | [`/utils`](/api/utils/kubernetes-client) | Utility functions |
 | [`/helpers`](/api/helpers/ui-helper) | Helper classes |
 | [`/pages`](/api/pages/catalog-page) | Page object classes |
@@ -24,6 +25,7 @@ Complete API documentation for all exports from `@red-hat-developer-hub/e2e-test
 - [Deployment Types](/api/deployment/deployment-types) - Type definitions
 - [KeycloakHelper](/api/deployment/keycloak-helper) - Keycloak management
 - [Keycloak Types](/api/deployment/keycloak-types) - Type definitions
+- [PQC TLS helpers](/api/deployment/pqc) - Verify post-quantum TLS handshakes from inside the RHDH hub pod
 
 ### Playwright
 

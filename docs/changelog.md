@@ -2,7 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.11] - Current
+## [2.2.12] - Current
+
+### Updated
+
+- Bump `@backstage-community/plugin-rbac-common` to 2.4.0 and align `RbacApiHelper`
+
+## [2.2.11]
 
 ### Added
 
@@ -20,6 +26,11 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - `waitForPodsWithFailureDetection()` no longer fails fast on throttled image pulls. `pull QPS exceeded` (the node's kubelet pull limit, hit when several deployments start on one node) and registry rate limits (`too many requests to registry`, `429 Too Many Requests`, `toomanyrequests`) are retried by the kubelet, so the wait now continues until the timeout and logs the throttled container once. A missing image, an authentication error, or a crash loop still fails fast. Requires Kubernetes 1.32+ for `ImagePullBackOff`, whose message carries the pull error only from that version.
+
+## [2.2.8]
+
+- chore(ci): switch to npm trusted publishing with OIDC ([#193](https://github.com/redhat-developer/rhdh-e2e-test-utils/pull/193))
+- chore(deps): bump brace-expansion from 5.0.5 to 5.0.12 ([#176](https://github.com/redhat-developer/rhdh-e2e-test-utils/pull/176))
 
 ## [2.2.7]
 

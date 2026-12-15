@@ -55,12 +55,12 @@ interface Policy {
 
 ### `RoleConditionalPolicyDecision`
 
-Conditional policies are typed using `RoleConditionalPolicyDecision<PermissionAction>` from `@backstage-community/plugin-rbac-common`. Each entry includes an `id` field assigned by the server, a `roleEntityRef` identifying the owning role, and the condition criteria.
+Conditional policies are typed using `RoleConditionalPolicyDecision` from `@backstage-community/plugin-rbac-common`. Each entry includes an `id` field assigned by the server, a `roleEntityRef` identifying the owning role, and the condition criteria.
 
 ```typescript
 // Simplified shape — see @backstage-community/plugin-rbac-common for the full type
-interface RoleConditionalPolicyDecision<T> {
-  id: string;
+interface RoleConditionalPolicyDecision {
+  id: number;
   roleEntityRef: string; // e.g. "role:default/my-role"
   // ...condition fields
 }
@@ -113,16 +113,16 @@ Filters an array of conditions down to those that belong to a specific role enti
 ```typescript
 async getConditionsByRole(
   role: string,
-  remainingConditions: RoleConditionalPolicyDecision<PermissionAction>[]
-): Promise<RoleConditionalPolicyDecision<PermissionAction>[]>
+  remainingConditions: RoleConditionalPolicyDecision[]
+): Promise<RoleConditionalPolicyDecision[]>
 ```
 
 **Parameters**
 
-| Parameter             | Type                                                | Description                                               |
-| --------------------- | --------------------------------------------------- | --------------------------------------------------------- |
-| `role`                | `string`                                            | Full role entity reference, e.g. `"role:default/my-role"` |
-| `remainingConditions` | `RoleConditionalPolicyDecision<PermissionAction>[]` | Array previously fetched via `getConditions()`            |
+| Parameter             | Type                              | Description                                               |
+| --------------------- | --------------------------------- | --------------------------------------------------------- |
+| `role`                | `string`                          | Full role entity reference, e.g. `"role:default/my-role"` |
+| `remainingConditions` | `RoleConditionalPolicyDecision[]` | Array previously fetched via `getConditions()`            |
 
 ```typescript
 const response = await rbacApiHelper.getConditions();

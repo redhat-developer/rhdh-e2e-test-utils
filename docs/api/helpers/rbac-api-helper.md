@@ -66,14 +66,14 @@ Fetches all conditional policies across every role.
 ```typescript
 async getConditionsByRole(
   role: string,
-  remainingConditions: RoleConditionalPolicyDecision<PermissionAction>[]
-): Promise<RoleConditionalPolicyDecision<PermissionAction>[]>
+  remainingConditions: RoleConditionalPolicyDecision[]
+): Promise<RoleConditionalPolicyDecision[]>
 ```
 
-| Parameter             | Type                                                | Description                                               |
-| --------------------- | --------------------------------------------------- | --------------------------------------------------------- |
-| `role`                | `string`                                            | Full role entity reference, e.g. `"role:default/my-role"` |
-| `remainingConditions` | `RoleConditionalPolicyDecision<PermissionAction>[]` | Conditions array fetched from `getConditions()`           |
+| Parameter             | Type                              | Description                                               |
+| --------------------- | --------------------------------- | --------------------------------------------------------- |
+| `role`                | `string`                          | Full role entity reference, e.g. `"role:default/my-role"` |
+| `remainingConditions` | `RoleConditionalPolicyDecision[]` | Conditions array fetched from `getConditions()`           |
 
 Filters locally — no additional HTTP request is made.
 

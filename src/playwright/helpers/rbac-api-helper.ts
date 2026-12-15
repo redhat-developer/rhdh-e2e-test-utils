@@ -1,7 +1,4 @@
-import type {
-  PermissionAction,
-  RoleConditionalPolicyDecision,
-} from "@backstage-community/plugin-rbac-common";
+import type { RoleConditionalPolicyDecision } from "@backstage-community/plugin-rbac-common";
 import { APIRequestContext, APIResponse, request } from "@playwright/test";
 
 export interface Policy {
@@ -98,8 +95,8 @@ export class RbacApiHelper {
   /** Filters a full conditions list down to those belonging to a specific role entity ref. */
   public async getConditionsByRole(
     role: string,
-    remainingConditions: RoleConditionalPolicyDecision<PermissionAction>[],
-  ): Promise<RoleConditionalPolicyDecision<PermissionAction>[]> {
+    remainingConditions: RoleConditionalPolicyDecision[],
+  ): Promise<RoleConditionalPolicyDecision[]> {
     return remainingConditions.filter(
       (condition) => condition.roleEntityRef === role,
     );

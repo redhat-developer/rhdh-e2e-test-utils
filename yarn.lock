@@ -16,13 +16,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@backstage-community/plugin-rbac-common@npm:1.26.0":
-  version: 1.26.0
-  resolution: "@backstage-community/plugin-rbac-common@npm:1.26.0"
+"@backstage-community/plugin-rbac-common@npm:2.4.0":
+  version: 2.4.0
+  resolution: "@backstage-community/plugin-rbac-common@npm:2.4.0"
   peerDependencies:
-    "@backstage/errors": ^1.2.7
-    "@backstage/plugin-permission-common": ^0.9.7
-  checksum: 10/f02f1bd38ed2797cb0722e8ed1196fe59f81aab57d8341f658543026340a7b5c2bed15d3367c73692db48db6c337043482b6dd6448b7a8f53407bdb73588f9b4
+    "@backstage/errors": ^1.4.0
+    "@backstage/plugin-permission-common": ^0.9.13
+  checksum: 10/e90849138e6d7a2c194faee9a3413697da3eb8f077cebc9d63c33fe17d8ed4d895cee3205f72919511af1e01255ce40e418a1367b0ea9a1436e926a618dafa7b
   languageName: node
   linkType: hard
 
@@ -373,7 +373,7 @@ __metadata:
   resolution: "@red-hat-developer-hub/e2e-test-utils@workspace:."
   dependencies:
     "@axe-core/playwright": "npm:4.11.1"
-    "@backstage-community/plugin-rbac-common": "npm:1.26.0"
+    "@backstage-community/plugin-rbac-common": "npm:2.4.0"
     "@backstage/catalog-model": "npm:1.7.7"
     "@eslint/js": "npm:10.0.1"
     "@keycloak/keycloak-admin-client": "npm:26.5.6"

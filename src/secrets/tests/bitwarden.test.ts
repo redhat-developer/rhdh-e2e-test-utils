@@ -1028,6 +1028,68 @@ test("rejects a note update whose mutation response contains the old value", asy
   );
 });
 
+test("rejects a note update whose edit response keeps a trailing line ending", async () => {
+  const runner: BitwardenCommandRunner = async (_command, args, options) => {
+    if (args[0] === "--version") return result("2026.5.0");
+    if (args[0] === "status")
+      return result(JSON.stringify({ status: "unlocked" }));
+    if (args[0] === "sync") return result();
+    if (args[1] === "collections") {
+      return result(
+        JSON.stringify([
+          {
+            id: "collection-id",
+            name: "Rhdh Qe Ci Secrets",
+            organizationId: "org-id",
+          },
+        ]),
+      );
+    }
+    if (args[1] === "items") return result(JSON.stringify([{ id: "item-id" }]));
+    if (args[0] === "get" && args[1] === "item") {
+      return result(
+        JSON.stringify({
+          id: "item-id",
+          name: "rhdh/test",
+          notes: "old-value",
+          type: 2,
+          collectionIds: ["collection-id"],
+          organizationId: "org-id",
+          revisionDate: "revision-1",
+        }),
+      );
+    }
+    if (args[0] === "edit" && args[1] === "item" && args[2] === "item-id") {
+      const payload = JSON.parse(
+        Buffer.from(options?.input ?? "", "base64").toString("utf8"),
+      ) as Record<string, unknown>;
+      assert.equal(payload.notes, "new-value");
+      return result(
+        JSON.stringify({
+          id: "item-id",
+          name: "rhdh/test",
+          notes: "new-value\n",
+          type: 2,
+          collectionIds: ["collection-id"],
+          organizationId: "org-id",
+          revisionDate: "revision-2",
+        }),
+      );
+    }
+    throw new Error(`Unexpected command: ${args.join(" ")}`);
+  };
+  const client = new BitwardenClient({
+    env: { BW_SESSION: "synthetic-session" },
+    runner,
+  });
+  const existing = await client.readItem("rhdh-qe", "rhdh/test");
+
+  await assert.rejects(
+    () => client.updateItem(existing, "new-value"),
+    /read-back verification failed/i,
+  );
+});
+
 test("updates and verifies an attachment-backed rotation item", async () => {
   let attachmentPresent = true;
   let attachmentValue = "old-certificate";
@@ -1203,6 +1265,57 @@ test("stores note values without trailing line endings", async () => {
   assert.equal(createPayload?.notes, "new-value");
 });
 
+test("rejects a created note whose read-back keeps a trailing line ending", async () => {
+  const commands: string[] = [];
+  const runner: BitwardenCommandRunner = async (_command, args, options) => {
+    commands.push(args.join(" "));
+    if (args[0] === "--version") return result("2026.5.0");
+    if (args[0] === "status")
+      return result(JSON.stringify({ status: "unlocked" }));
+    if (args[0] === "sync") return result();
+    if (args[1] === "collections") {
+      return result(
+        JSON.stringify([
+          {
+            id: "collection-id",
+            name: "Rhdh Qe Ci Secrets",
+            organizationId: "org-id",
+          },
+        ]),
+      );
+    }
+    if (args[0] === "create" && args[1] === "item") {
+      const payload = JSON.parse(
+        Buffer.from(options?.input ?? "", "base64").toString("utf8"),
+      ) as Record<string, unknown>;
+      assert.equal(payload.notes, "new-value");
+      return result(
+        JSON.stringify({
+          ...payload,
+          id: "created-item-id",
+          notes: "new-value\n",
+          revisionDate: "revision-1",
+        }),
+      );
+    }
+    if (args[0] === "delete" && args[1] === "item") {
+      assert.equal(args[2], "created-item-id");
+      return result();
+    }
+    throw new Error(`Unexpected command: ${args.join(" ")}`);
+  };
+
+  await assert.rejects(
+    () =>
+      new BitwardenClient({
+        env: { BW_SESSION: "synthetic-session" },
+        runner,
+      }).createItem("rhdh-qe", "rhdh/test", "new-value", "note"),
+    /read-back verification failed/i,
+  );
+  assert.ok(commands.includes("delete item created-item-id"));
+});
+
 test("does not hide attachment cleanup failure after a provider write", async () => {
   const runner: BitwardenCommandRunner = async (_command, args, options) => {
     if (args[0] === "--version") return result("2026.5.0");
@@ -1308,6 +1421,100 @@ test("converts a note-backed item to an attachment-backed item", async () => {
   assert.equal(updated.value, "new-value");
 });
 
+test("rejects an attachment-to-note conversion whose read-back keeps a trailing line ending", async () => {
+  let storage: "note" | "attachment" = "attachment";
+  let noteValue: string | null = null;
+  let attachmentPresent = true;
+  const commands: string[] = [];
+  const editPayloads: Array<Record<string, unknown>> = [];
+  const runner: BitwardenCommandRunner = async (_command, args, options) => {
+    commands.push(args.join(" "));
+    if (args[0] === "--version") return result("2026.5.0");
+    if (args[0] === "status")
+      return result(JSON.stringify({ status: "unlocked" }));
+    if (args[0] === "sync") return result();
+    if (args[0] === "list" && args[1] === "collections") {
+      return result(
+        JSON.stringify([
+          {
+            id: "collection-id",
+            name: "Rhdh Qe Ci Secrets",
+            organizationId: "org-id",
+          },
+        ]),
+      );
+    }
+    if (args[0] === "list" && args[1] === "items")
+      return result(JSON.stringify([{ id: "item-id" }]));
+    if (args[0] === "get" && args[1] === "item") {
+      return result(
+        JSON.stringify({
+          id: "item-id",
+          name: "rhdh/cert.pem",
+          notes: storage === "note" ? noteValue : null,
+          type: 2,
+          collectionIds: ["collection-id"],
+          organizationId: "org-id",
+          revisionDate: storage === "note" ? "revision-2" : "revision-1",
+          attachments:
+            storage === "attachment" && attachmentPresent
+              ? [{ id: "attachment-id", fileName: "cert.pem" }]
+              : [],
+        }),
+      );
+    }
+    if (args[0] === "get" && args[1] === "attachment")
+      return result("old-certificate");
+    if (args[0] === "edit" && args[1] === "item") {
+      const payload = JSON.parse(
+        Buffer.from(options?.input ?? "", "base64").toString("utf8"),
+      ) as Record<string, unknown>;
+      editPayloads.push(payload);
+      if (payload.notes === null) {
+        storage = "attachment";
+        noteValue = null;
+        attachmentPresent = false;
+      } else {
+        storage = "note";
+        noteValue = `${String(payload.notes)}\n`;
+      }
+      return result();
+    }
+    if (args[0] === "delete" && args[1] === "attachment") {
+      attachmentPresent = false;
+      return result();
+    }
+    if (args[0] === "create" && args[1] === "attachment") {
+      attachmentPresent = true;
+      return result();
+    }
+    throw new Error(`Unexpected command: ${args.join(" ")}`);
+  };
+
+  const client = new BitwardenClient({
+    env: { BW_SESSION: "synthetic-session" },
+    runner,
+  });
+  const existing = await client.readItem("rhdh-qe", "rhdh/cert.pem");
+  assert.equal(existing.storage, "attachment");
+
+  await assert.rejects(
+    () => client.updateItem(existing, "new-value", "note"),
+    /read-back verification failed/i,
+  );
+  assert.deepEqual(
+    editPayloads.map(({ notes }) => notes),
+    ["new-value", null],
+  );
+  assert.equal(storage, "attachment");
+  assert.equal(attachmentPresent, true);
+  assert.equal(
+    commands.filter((command) => command.startsWith("create attachment"))
+      .length,
+    1,
+  );
+});
+
 test("restores a note when note-to-attachment edit loses its response", async () => {
   let storage: "note" | "attachment" = "note";
   let value = "old-value";
@@ -1372,6 +1579,77 @@ test("restores a note when note-to-attachment edit loses its response", async ()
   assert.equal(edits, 2);
   assert.equal(storage, "note");
   assert.equal(value, "old-value");
+});
+
+test("restores the raw stored note when note-to-attachment conversion fails", async () => {
+  let storage: "note" | "attachment" = "note";
+  let value = "old\n";
+  const editPayloads: Array<Record<string, unknown>> = [];
+  const runner: BitwardenCommandRunner = async (_command, args, options) => {
+    if (args[0] === "--version") return result("2026.5.0");
+    if (args[0] === "status")
+      return result(JSON.stringify({ status: "unlocked" }));
+    if (args[0] === "sync") return result();
+    if (args[0] === "list" && args[1] === "collections") {
+      return result(
+        JSON.stringify([
+          {
+            id: "collection-id",
+            name: "Rhdh Qe Ci Secrets",
+            organizationId: "org-id",
+          },
+        ]),
+      );
+    }
+    if (args[0] === "list" && args[1] === "items")
+      return result(JSON.stringify([{ id: "item-id" }]));
+    if (args[0] === "get" && args[1] === "item") {
+      return result(
+        JSON.stringify({
+          id: "item-id",
+          name: "rhdh/test",
+          notes: storage === "note" ? value : null,
+          type: 2,
+          collectionIds: ["collection-id"],
+          organizationId: "org-id",
+          revisionDate: storage === "note" ? "revision-1" : "revision-2",
+          ...(storage === "attachment"
+            ? { attachments: [{ id: "attachment-id", fileName: "test" }] }
+            : {}),
+        }),
+      );
+    }
+    if (args[0] === "edit" && args[1] === "item") {
+      const payload = JSON.parse(
+        Buffer.from(options?.input ?? "", "base64").toString("utf8"),
+      ) as Record<string, unknown>;
+      editPayloads.push(payload);
+      storage = payload.notes === null ? "attachment" : "note";
+      if (typeof payload.notes === "string") value = payload.notes;
+      return result();
+    }
+    if (args[0] === "create" && args[1] === "attachment") {
+      throw new Error("attachment upload failed");
+    }
+    throw new Error(`Unexpected command: ${args.join(" ")}`);
+  };
+
+  const client = new BitwardenClient({
+    env: { BW_SESSION: "synthetic-session" },
+    runner,
+  });
+  const existing = await client.readItem("rhdh-qe", "rhdh/test");
+  assert.equal(existing.value, "old");
+
+  await assert.rejects(
+    () => client.updateItem(existing, "new-value", "attachment"),
+    /attachment update failed/i,
+  );
+  assert.equal(editPayloads.length, 2);
+  assert.equal(editPayloads[0]?.notes, null);
+  assert.equal(editPayloads[1]?.notes, "old\n");
+  assert.equal(storage, "note");
+  assert.equal(value, "old\n");
 });
 
 test("deletes an uploaded attachment before restoring a note after read-back failure", async () => {

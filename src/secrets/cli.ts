@@ -139,13 +139,15 @@ Options:
 
 Options:
   -c, --collection <name>    Paired secret collection (required)
-  -f, --from-file <file>    Read an attachment-backed secret from a file
-  -i, --from-stdin          Read a note-backed secret from stdin
+  -f, --from-file <file>    Read the secret value from a file
+  -i, --from-stdin          Read the secret value from stdin
       --allow-empty         Allow an empty secret value
       --dry-run             Validate and print the plan without writing
       --gsm-timeout-seconds <n>
                             GSM operation timeout
   -h, --help                 Show this help
+
+Update keeps the existing Bitwarden item's note or attachment storage form.
 `,
   delete: `Usage:
   rhdh-e2e-secrets delete -c <collection> <secret-path> [options]

@@ -119,9 +119,230 @@ test("normalizes trailing line endings before writing either provider", async ()
   });
 
   assert.equal(result.state, "applied");
+  assert.equal(result.plan.storage, "note");
   assert.equal(result.plan.byteLength, 9);
   assert.equal(bitwardenValue, "new-value");
   assert.equal(gsmValue, "new-value");
+});
+
+test("update --from-file stores a note-backed item stripped in both providers", async () => {
+  let bitwardenValue: string | undefined;
+  let bitwardenStorage: string | undefined;
+  let gsmValue: string | undefined;
+  const result = await executeMutation({
+    command: "update",
+    collection: "rhdh-qe",
+    bitwardenPath: "rhdh/test",
+    fromFile: "replacement.txt",
+    readFile: async () => Buffer.from("new-value\n", "utf8"),
+    bitwarden: {
+      findItem: async () => item("old-value", "note"),
+      createItem: async () => item("unused"),
+      updateItem: async (_item, value, storage) => {
+        bitwardenValue = value;
+        bitwardenStorage = storage;
+        return item(value, storage);
+      },
+      deleteItem: async () => undefined,
+    },
+    gsm: gsm({
+      exists: async () => true,
+      update: async (_collection, _name, snapshotPath) => {
+        gsmValue = await readFile(snapshotPath, "utf8");
+      },
+    }),
+  });
+
+  assert.equal(result.state, "applied");
+  assert.equal(result.plan.storage, "note");
+  assert.equal(result.plan.byteLength, 9);
+  assert.equal(bitwardenValue, "new-value");
+  assert.equal(bitwardenStorage, "note");
+  assert.equal(gsmValue, "new-value");
+});
+
+test("update --from-stdin keeps an attachment-backed item byte-exact", async () => {
+  let bitwardenValue: string | undefined;
+  let bitwardenStorage: string | undefined;
+  let gsmValue: string | undefined;
+  const result = await executeMutation({
+    command: "update",
+    collection: "rhdh-qe",
+    bitwardenPath: "rhdh/test",
+    fromStdin: true,
+    stdin: ["new-value\n"],
+    bitwarden: {
+      findItem: async () => item("old-value", "attachment"),
+      createItem: async () => item("unused"),
+      updateItem: async (_item, value, storage) => {
+        bitwardenValue = value;
+        bitwardenStorage = storage;
+        return item(value, storage);
+      },
+      deleteItem: async () => undefined,
+    },
+    gsm: gsm({
+      exists: async () => true,
+      update: async (_collection, _name, snapshotPath) => {
+        gsmValue = await readFile(snapshotPath, "utf8");
+      },
+    }),
+  });
+
+  assert.equal(result.state, "applied");
+  assert.equal(result.plan.storage, "attachment");
+  assert.equal(result.plan.byteLength, 10);
+  assert.equal(bitwardenValue, "new-value\n");
+  assert.equal(bitwardenStorage, "attachment");
+  assert.equal(gsmValue, "new-value\n");
+});
+
+test("create strips stdin for a new note and keeps a file byte-exact", async () => {
+  const calls: string[] = [];
+  const snapshots: string[] = [];
+  const bitwarden: MutationBitwarden = {
+    findItem: async () => undefined,
+    createItem: async (_collection, _name, value, storage) => {
+      calls.push(`bitwarden-create:${value}:${storage}`);
+      return item(value, storage);
+    },
+    updateItem: async () => item("unused"),
+    deleteItem: async () => undefined,
+  };
+  const gsmClient = gsm({
+    create: async (_collection, _name, snapshotPath) => {
+      snapshots.push(await readFile(snapshotPath, "utf8"));
+    },
+  });
+
+  const note = await executeMutation({
+    command: "create",
+    collection: "rhdh-qe",
+    bitwardenPath: "rhdh/test",
+    fromStdin: true,
+    stdin: ["note-value\n"],
+    bitwarden,
+    gsm: gsmClient,
+  });
+  const attachment = await executeMutation({
+    command: "create",
+    collection: "rhdh-qe",
+    bitwardenPath: "rhdh/test",
+    fromFile: "replacement.txt",
+    readFile: async () => Buffer.from("file-value\n", "utf8"),
+    bitwarden,
+    gsm: gsmClient,
+  });
+
+  assert.equal(note.plan.storage, "note");
+  assert.equal(note.plan.byteLength, 10);
+  assert.equal(attachment.plan.storage, "attachment");
+  assert.equal(attachment.plan.byteLength, 11);
+  assert.deepEqual(calls, [
+    "bitwarden-create:note-value:note",
+    "bitwarden-create:file-value\n:attachment",
+  ]);
+  assert.deepEqual(snapshots, ["note-value", "file-value\n"]);
+});
+
+test("requires --allow-empty after normalizing for the target storage", async () => {
+  const bitwarden: MutationBitwarden = {
+    findItem: async () => item("old-value", "note"),
+    createItem: async () => {
+      throw new Error("must not write");
+    },
+    updateItem: async () => {
+      throw new Error("must not write");
+    },
+    deleteItem: async () => {
+      throw new Error("must not write");
+    },
+  };
+
+  await assert.rejects(
+    () =>
+      executeMutation({
+        command: "update",
+        collection: "rhdh-qe",
+        bitwardenPath: "rhdh/test",
+        fromStdin: true,
+        stdin: ["\n\n"],
+        dryRun: true,
+        bitwarden,
+        gsm: gsm({ exists: async () => true }),
+      }),
+    /allow-empty/i,
+  );
+
+  const attachment = await executeMutation({
+    command: "update",
+    collection: "rhdh-qe",
+    bitwardenPath: "rhdh/test",
+    fromFile: "replacement.txt",
+    readFile: async () => Buffer.from("\n", "utf8"),
+    dryRun: true,
+    bitwarden: {
+      ...bitwarden,
+      findItem: async () => item("old", "attachment"),
+    },
+    gsm: gsm({ exists: async () => true }),
+  });
+  assert.equal(attachment.plan.storage, "attachment");
+  assert.equal(attachment.plan.byteLength, 1);
+});
+
+test("update --from-file of only line endings into a note requires --allow-empty", async () => {
+  await assert.rejects(
+    () =>
+      executeMutation({
+        command: "update",
+        collection: "rhdh-qe",
+        bitwardenPath: "rhdh/test",
+        fromFile: "replacement.txt",
+        readFile: async () => Buffer.from("\n", "utf8"),
+        bitwarden: {
+          findItem: async () => item("old-value", "note"),
+          createItem: async () => {
+            throw new Error("must not write");
+          },
+          updateItem: async () => {
+            throw new Error("must not write");
+          },
+          deleteItem: async () => {
+            throw new Error("must not write");
+          },
+        },
+        gsm: gsm({
+          exists: async () => true,
+          update: async () => {
+            throw new Error("must not write");
+          },
+        }),
+      }),
+    /Empty secret input requires --allow-empty/,
+  );
+});
+
+test("update reports an absent target before checking normalized emptiness", async () => {
+  await assert.rejects(
+    () =>
+      executeMutation({
+        command: "update",
+        collection: "rhdh-qe",
+        bitwardenPath: "rhdh/test",
+        fromStdin: true,
+        stdin: ["\n"],
+        dryRun: true,
+        bitwarden: {
+          findItem: async () => undefined,
+          createItem: async () => item("unused"),
+          updateItem: async () => item("unused"),
+          deleteItem: async () => undefined,
+        },
+        gsm: gsm({ exists: async () => true }),
+      }),
+    /absent from one or both providers/,
+  );
 });
 
 test("decodes GSM dot encoding only for Bitwarden lookups", async () => {
@@ -304,10 +525,47 @@ test("update writes Bitwarden before GSM and reports a retry without a resume id
       assert.match(error.message, /GSM unavailable/);
       assert.match(error.message, /retry/i);
       assert.doesNotMatch(error.message, /resume|operation id/i);
+      assert.match(error.message, /retry the update command$/);
       return true;
     },
   );
   assert.deepEqual(calls, ["bitwarden-update", "gsm-update"]);
+});
+
+test("adds indeterminate guidance only to indeterminate GSM failures", async () => {
+  await assert.rejects(
+    () =>
+      executeMutation({
+        command: "update",
+        collection: "rhdh-qe",
+        bitwardenPath: "rhdh/test",
+        fromStdin: true,
+        stdin: ["new-value"],
+        bitwarden: {
+          findItem: async () => item("old-value"),
+          createItem: async () => item("new-value"),
+          updateItem: async (_item, value) => item(value),
+          deleteItem: async () => undefined,
+        },
+        gsm: gsm({
+          exists: async () => true,
+          update: async () => {
+            throw Object.assign(new Error("GSM update timed out"), {
+              indeterminate: true,
+            });
+          },
+        }),
+      }),
+    (error: unknown) => {
+      assert(error instanceof Error);
+      assert.match(
+        error.message,
+        /GSM operation may be indeterminate; inspect GSM before retrying$/,
+      );
+      assert.doesNotMatch(error.message, /false/);
+      return true;
+    },
+  );
 });
 
 test("preserves force guidance after a forced partial delete fails", async () => {

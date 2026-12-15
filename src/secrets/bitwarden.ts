@@ -222,7 +222,11 @@ export class BitwardenClient {
               true,
             )
           : await this.refreshItemById(createdId, collection, name);
-      if (verified.value !== storedValue || verified.storage !== storage) {
+      const verifiedValue =
+        verified.storage === "note"
+          ? this.storedNote(verified)
+          : verified.value;
+      if (verifiedValue !== storedValue || verified.storage !== storage) {
         throw new Error(`Bitwarden read-back verification failed: ${name}`);
       }
       return verified;
@@ -799,7 +803,7 @@ export class BitwardenClient {
         item.name,
       );
       const updated = await this.refreshItem(item);
-      if (updated.storage !== "note" || updated.value !== value) {
+      if (updated.storage !== "note" || this.storedNote(updated) !== value) {
         throw new Error(
           `Bitwarden read-back verification failed: ${item.name}`,
         );
@@ -815,7 +819,7 @@ export class BitwardenClient {
     try {
       await this.editItem(
         item.id,
-        this.updatedItemPayload(item, item.value, "note"),
+        this.updatedItemPayload(item, this.storedNote(item), "note"),
         item.name,
       );
     } catch {

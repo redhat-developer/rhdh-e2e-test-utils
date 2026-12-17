@@ -23,6 +23,7 @@ import {
   AUTH_CONFIG_PATHS,
   CHART_URL,
 } from "./constants.js";
+import { parseImageReference } from "./image-reference.js";
 import type {
   DeploymentOptions,
   DeploymentConfig,
@@ -257,6 +258,29 @@ export class RHDHDeployment {
         },
       };
       this._log(`Catalog index image: ${catalogIndexImage}`);
+    }
+
+    // Set the RHDH image when RHDH_IMAGE is provided, e.g.
+    // quay.io/rhdh-community/rhdh:pr-5699-be9a90d5. Helm only: the operator
+    // install takes the image from the Backstage CR instead.
+    const rhdhImage = process.env.RHDH_IMAGE;
+    if (rhdhImage) {
+      if (this.deploymentConfig.method !== "helm") {
+        throw new Error(
+          "RHDH_IMAGE is only supported with the Helm installation method",
+        );
+      }
+      const image = parseImageReference(rhdhImage);
+      const upstream = (valueFileObject.upstream ??= {}) as Record<
+        string,
+        unknown
+      >;
+      const backstage = (upstream.backstage ??= {}) as Record<string, unknown>;
+      backstage.image = {
+        ...((backstage.image as Record<string, unknown> | undefined) ?? {}),
+        ...image,
+      };
+      this._log(`RHDH image: ${rhdhImage}`);
     }
 
     this._logBoxen("Dynamic Plugins", valueFileObject.dynamicPlugins);

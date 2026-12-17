@@ -68,8 +68,11 @@ export {
 } from "./mutation.js";
 export {
   readSecretInput,
+  resolveSecretValue,
+  type ResolvedSecretValue,
   type SecretInput,
   type SecretInputOptions,
+  type SecretStorage,
 } from "./secret-input.js";
 export {
   decodeSecretStream,

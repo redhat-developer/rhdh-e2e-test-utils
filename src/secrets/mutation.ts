@@ -12,7 +12,12 @@ import {
 import { GsmClient } from "./gsm.js";
 import { MAX_TIMEOUT_MS } from "./command.js";
 import { defaultLockDir, withSecretLock } from "./lock.js";
-import { readSecretInput, type SecretInput } from "./secret-input.js";
+import {
+  readSecretInput,
+  resolveSecretValue,
+  type ResolvedSecretValue,
+  type SecretInput,
+} from "./secret-input.js";
 import {
   createTemporarySecretFile,
   type TemporarySecretFile,
@@ -147,18 +152,32 @@ export async function executeMutation(
         bitwarden.findItem(mapping.id, bitwardenPath),
         gsm.exists(mapping.gsmCollection, gsmPath),
       ]);
-      const plan = createPlan({
+      const planInput: PlanInput = {
         command: options.command,
         collection: mapping.id,
         bitwardenCollection: mapping.bitwardenCollection,
         gsmCollection: mapping.gsmCollection,
         bitwardenPath,
         gsmPath,
-        input,
         existingBitwarden,
         existingGsm,
         force: options.force === true,
-      });
+      };
+      // Validate the targets first so an absent target is reported before
+      // the input is checked against the target's storage form.
+      const basePlan = createPlan(planInput);
+      const resolved =
+        input === undefined
+          ? undefined
+          : resolveSecretValue(
+              input,
+              targetStorage(options.command, input, existingBitwarden),
+              options.allowEmpty === true,
+            );
+      const plan =
+        resolved === undefined
+          ? basePlan
+          : createPlan({ ...planInput, input: resolved });
 
       if (options.dryRun === true) return { state: "dry-run", plan };
 
@@ -166,9 +185,9 @@ export async function executeMutation(
         await gsm.ensureInteractive?.();
       }
       const snapshot =
-        input !== undefined &&
+        resolved !== undefined &&
         (plan.gsmAction === "create" || plan.gsmAction === "update")
-          ? await createSnapshot(input.value)
+          ? await createSnapshot(resolved.value)
           : undefined;
       let bitwardenState: BitwardenMutationState = "not-started";
       let operationError: unknown;
@@ -178,7 +197,7 @@ export async function executeMutation(
           await executeBitwardenAction(
             plan,
             existingBitwarden,
-            input,
+            resolved,
             bitwarden,
           );
           bitwardenState = "confirmed";
@@ -232,10 +251,26 @@ interface PlanInput {
   gsmCollection: string;
   bitwardenPath: string;
   gsmPath: string;
-  input?: SecretInput;
+  input?: ResolvedSecretValue;
   existingBitwarden?: BitwardenSecretItem;
   existingGsm: boolean;
   force: boolean;
+}
+
+/**
+ * Storage form the written value takes. A create writes the form implied by
+ * the input source (`--from-file` → attachment, `--from-stdin` → note); an
+ * update keeps the existing item's form, which createPlan has already
+ * required to exist.
+ */
+function targetStorage(
+  command: MutationCommand,
+  input: SecretInput,
+  existing: BitwardenSecretItem | undefined,
+): BitwardenSecretStorage {
+  return command === "create"
+    ? input.storage
+    : (existing?.storage ?? input.storage);
 }
 
 export function createPlan(input: PlanInput): MutationPlan {
@@ -294,7 +329,7 @@ export function createPlan(input: PlanInput): MutationPlan {
 async function executeBitwardenAction(
   plan: MutationPlan,
   existing: BitwardenSecretItem | undefined,
-  input: SecretInput | undefined,
+  resolved: ResolvedSecretValue | undefined,
   bitwarden: MutationBitwarden,
 ): Promise<void> {
   if (plan.bitwardenAction === "skip") return;
@@ -304,22 +339,18 @@ async function executeBitwardenAction(
     await bitwarden.deleteItem(existing);
     return;
   }
-  if (!input) throw new Error("Secret input is required for this operation");
+  if (!resolved) throw new Error("Secret input is required for this operation");
   if (plan.bitwardenAction === "create") {
     await bitwarden.createItem(
       plan.collection,
       plan.bitwardenPath,
-      input.value,
-      input.storage,
+      resolved.value,
+      resolved.storage,
     );
     return;
   }
   if (!existing) throw new Error("Bitwarden target disappeared before update");
-  await bitwarden.updateItem(
-    existing,
-    input.value,
-    plan.command === "create" ? input.storage : existing.storage,
-  );
+  await bitwarden.updateItem(existing, resolved.value, resolved.storage);
 }
 
 async function executeGsmAction(
@@ -371,9 +402,9 @@ function mutationFailure(
       : bitwardenState === "attempted"
         ? `Bitwarden may have been updated, so ${retry}`
         : retry;
-  const indeterminate =
-    isIndeterminateError(error) &&
-    "; GSM operation may be indeterminate; inspect GSM before retrying";
+  const indeterminate = isIndeterminateError(error)
+    ? "; GSM operation may be indeterminate; inspect GSM before retrying"
+    : "";
   return new Error(`${message}; ${bitwardenMessage}${indeterminate}`, {
     cause: error,
   });

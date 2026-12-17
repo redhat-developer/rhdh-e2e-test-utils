@@ -47,8 +47,8 @@ rhdh-e2e-secrets update -h
 Supported option pairs are:
 
 - `-c`, `--collection` - paired secret collection
-- `-f`, `--from-file` - read an attachment-backed value from a file
-- `-i`, `--from-stdin` - read a note-backed value from stdin
+- `-f`, `--from-file` - read the secret value from a file
+- `-i`, `--from-stdin` - read the secret value from a pipe (stdin)
 - `-o`, `--output` - `text` or `json`, case-insensitive
 - `-p`, `--profile` - `exec` profile JSON file
 - `-w`, `--workspace` - repeatable `exec` workspace selector
@@ -100,9 +100,35 @@ materialize selected values in the child environment.
 Mutation commands apply by default. Add `--dry-run` to validate both providers,
 read the input, and print the value-free plan without writing either provider.
 
-`--from-file` creates or updates an attachment-backed Bitwarden item;
-`--from-stdin` creates or updates a note-backed item. Use exactly one input
-source. `--allow-empty` is required for an empty value.
+`--from-file` reads the value from a file and `--from-stdin` reads it from a
+pipe. Use exactly one input source. `--allow-empty` is required when the value
+that is written is empty.
+
+### Value normalization
+
+The storage form of the target decides whether a value is normalized. `create`
+uses the form implied by the input source: `--from-file` writes an attachment,
+which stays byte-exact, and `--from-stdin` writes a note, which has trailing
+`\r`/`\n` characters stripped. On an existing item, `create --force` converts
+the item to that form. `update` keeps the existing item's form, so
+`update --from-file` on a note-backed item stores the stripped value in both
+providers, while `update --from-stdin` on an attachment-backed item stays
+byte-exact. Writing a value that already matches the normalized form still
+rewrites a note stored with a trailing line ending, so `update` and
+`create --force --from-stdin` clean existing note-backed items.
+
+Note-backed items hold values, not files: a trailing line ending added by
+`echo` or `cat` is not part of the value and breaks environment consumers such
+as the AWS CLI. Interior newlines in multiline values are preserved.
+Attachment-backed items are stored and returned byte-for-byte, so use
+`--from-file` for content that must keep its final newline, such as a PEM
+bundle. A value that is empty after normalization requires `--allow-empty`.
+The plan and the result report the storage form and byte count that are
+written.
+
+An attachment-backed item must not carry notes. Bitwarden may omit the notes
+field, or return `null` or an empty string; all three are accepted. A
+non-empty note is rejected because `bw` cannot represent both forms unambiguously.
 
 ### Create
 
@@ -286,6 +312,7 @@ SECRET_STREAM_FD: 3
 type SecretStreamEntry = { name: string; value: string }
 materializeEnvironment(secrets, selectors, parent?): NodeJS.ProcessEnv
 readSecretInput(options): Promise<SecretInput>
+resolveSecretValue(input, storage, allowEmpty?): ResolvedSecretValue
 executeMutation(options): Promise<MutationResult>
 new GsmClient(options?: GsmClientOptions)
 new GsmWrapper(options?: GsmWrapperOptions)

@@ -19,6 +19,24 @@ Or via environment variable:
 INSTALLATION_METHOD="helm"
 ```
 
+## Override the RHDH Image
+
+Set `RHDH_IMAGE` to deploy a specific image instead of the one baked into the
+chart, for example a PR build or a locally built image:
+
+```bash
+RHDH_IMAGE="quay.io/rhdh-community/rhdh:pr-5699-be9a90d5" yarn test
+```
+
+The value must be a full reference with a registry and either a tag or a digest
+(`registry/repository:tag`, `registry/repository@sha256:…`, or both). A digest
+pins the exact bytes and is the better choice for reproducible runs; when a tag
+and a digest are both present the chart renders the digest.
+
+The override is applied to the Helm values (`upstream.backstage.image`) and is
+not supported with `INSTALLATION_METHOD=operator`, where the image comes from
+the Backstage CR.
+
 ## Helm Values File
 
 Create a custom values file to override Helm chart defaults.

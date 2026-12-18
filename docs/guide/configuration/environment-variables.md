@@ -11,6 +11,13 @@ These are optional but commonly set to control deployment behavior:
 | `RHDH_VERSION`        | RHDH version to deploy | `"1.5"`                  | `"next"` |
 | `INSTALLATION_METHOD` | Deployment method      | `"helm"` or `"operator"` | `"helm"` |
 
+### RHDH image override
+
+`RHDH_IMAGE` deploys a specific image instead of the one baked into the Helm
+chart, for example a PR build (`registry/repository:tag` or
+`registry/repository@sha256:…`). It is Helm only; see
+[Helm deployment](../deployment/helm-deployment.md#override-the-rhdh-image).
+
 ## Auto-Generated Variables
 
 These are set automatically during deployment:

@@ -23,7 +23,7 @@ import {
   AUTH_CONFIG_PATHS,
   CHART_URL,
 } from "./constants.js";
-import { parseImageReference } from "./image-reference.js";
+import { parseImageReference, setHelmImage } from "./image-reference.js";
 import type {
   DeploymentOptions,
   DeploymentConfig,
@@ -270,16 +270,7 @@ export class RHDHDeployment {
           "RHDH_IMAGE is only supported with the Helm installation method",
         );
       }
-      const image = parseImageReference(rhdhImage);
-      const upstream = (valueFileObject.upstream ??= {}) as Record<
-        string,
-        unknown
-      >;
-      const backstage = (upstream.backstage ??= {}) as Record<string, unknown>;
-      backstage.image = {
-        ...((backstage.image as Record<string, unknown> | undefined) ?? {}),
-        ...image,
-      };
+      setHelmImage(valueFileObject, parseImageReference(rhdhImage));
       this._log(`RHDH image: ${rhdhImage}`);
     }
 

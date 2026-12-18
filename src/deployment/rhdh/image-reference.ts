@@ -87,3 +87,20 @@ export function parseImageReference(reference: string): ImageReference {
     ...(digest ? { digest } : {}),
   };
 }
+
+/**
+ * Merge a parsed image reference into Helm values at `upstream.backstage.image`,
+ * preserving any other values in that tree. The RHDH chart renders that block
+ * through the Bitnami `common.images.image` helper, so a digest wins over a tag.
+ */
+export function setHelmImage(
+  values: Record<string, unknown>,
+  image: ImageReference,
+): void {
+  const upstream = (values.upstream ??= {}) as Record<string, unknown>;
+  const backstage = (upstream.backstage ??= {}) as Record<string, unknown>;
+  backstage.image = {
+    ...((backstage.image as Record<string, unknown> | undefined) ?? {}),
+    ...image,
+  };
+}

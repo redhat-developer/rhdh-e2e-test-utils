@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { parseImageReference } from "./image-reference.js";
+import { parseImageReference, setHelmImage } from "./image-reference.js";
 
 const DIGEST = "sha256:" + "a".repeat(64);
 
@@ -76,5 +76,93 @@ describe("parseImageReference", () => {
       () => parseImageReference("rhdh-community/rhdh:next"),
       /registry looks invalid/,
     );
+  });
+});
+
+describe("setHelmImage", () => {
+  it("creates the upstream.backstage.image tree", () => {
+    const values: Record<string, unknown> = {};
+    setHelmImage(values, {
+      registry: "quay.io",
+      repository: "rhdh/rhdh-hub",
+      tag: "next",
+    });
+    assert.deepStrictEqual(values, {
+      upstream: {
+        backstage: {
+          image: {
+            registry: "quay.io",
+            repository: "rhdh/rhdh-hub",
+            tag: "next",
+          },
+        },
+      },
+    });
+  });
+
+  it("keeps unrelated values in the same trees", () => {
+    const values: Record<string, unknown> = {
+      upstream: {
+        ingress: { host: "rhdh.example.com" },
+        backstage: { appConfig: { app: { title: "RHDH" } } },
+      },
+      extraEnvFrom: [{ secretRef: { name: "secrets" } }],
+    };
+    setHelmImage(values, {
+      registry: "quay.io",
+      repository: "rhdh/rhdh-hub",
+      tag: "pr-1",
+    });
+    assert.deepStrictEqual(values, {
+      upstream: {
+        ingress: { host: "rhdh.example.com" },
+        backstage: {
+          appConfig: { app: { title: "RHDH" } },
+          image: {
+            registry: "quay.io",
+            repository: "rhdh/rhdh-hub",
+            tag: "pr-1",
+          },
+        },
+      },
+      extraEnvFrom: [{ secretRef: { name: "secrets" } }],
+    });
+  });
+
+  it("overrides an existing image tag but keeps its other fields", () => {
+    const values: Record<string, unknown> = {
+      upstream: { backstage: { image: { pullPolicy: "Always", tag: "old" } } },
+    };
+    setHelmImage(values, {
+      registry: "quay.io",
+      repository: "rhdh/rhdh-hub",
+      tag: "new",
+    });
+    assert.deepStrictEqual(values, {
+      upstream: {
+        backstage: {
+          image: {
+            pullPolicy: "Always",
+            tag: "new",
+            registry: "quay.io",
+            repository: "rhdh/rhdh-hub",
+          },
+        },
+      },
+    });
+  });
+
+  it("adds a digest without dropping the existing tag", () => {
+    const values: Record<string, unknown> = {
+      upstream: { backstage: { image: { tag: "next" } } },
+    };
+    setHelmImage(values, {
+      registry: "quay.io",
+      repository: "rhdh/rhdh-hub",
+      digest: "sha256:" + "b".repeat(64),
+    });
+    const image = (values as any).upstream.backstage.image;
+    assert.strictEqual(image.tag, "next");
+    assert.strictEqual(image.digest, "sha256:" + "b".repeat(64));
   });
 });

@@ -33,7 +33,7 @@ export default defineConfig({
       { text: "Examples", link: "/examples/" },
       { text: "Overlay Testing", link: "/overlay/" },
       {
-        text: "v2.1.27",
+        text: "v2.1.28",
         items: [{ text: "Changelog", link: "/changelog" }],
       },
     ],

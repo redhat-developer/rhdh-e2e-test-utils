@@ -1,9 +1,20 @@
 import { readFile as defaultReadFile } from "node:fs/promises";
+import { stripTrailingLineEndings } from "./note-value.js";
 
+export type SecretStorage = "note" | "attachment";
+
+/** Raw input as read from its source, before the target form is known. */
 export interface SecretInput {
   value: string;
   byteLength: number;
-  storage: "note" | "attachment";
+  storage: SecretStorage;
+}
+
+/** Input normalized for the storage form it is written to. */
+export interface ResolvedSecretValue {
+  value: string;
+  byteLength: number;
+  storage: SecretStorage;
 }
 
 export interface SecretInputOptions {
@@ -19,6 +30,11 @@ export type SecretInputStream = (
   | AsyncIterable<Buffer | string>
 ) & { isTTY?: boolean };
 
+/**
+ * Reads the selected input source and returns it unnormalized. The empty check
+ * here covers raw emptiness only; normalizing for the target storage form can
+ * empty the value further, which `resolveSecretValue` validates.
+ */
 export async function readSecretInput(
   options: SecretInputOptions,
 ): Promise<SecretInput> {
@@ -38,23 +54,43 @@ export async function readSecretInput(
   const bytes = fromFile
     ? await (options.readFile ?? defaultReadFile)(options.fromFile!)
     : await readStdin(stdin);
-  let value: string;
+  let decoded: string;
   try {
-    value = new TextDecoder("utf-8", {
+    decoded = new TextDecoder("utf-8", {
       fatal: true,
       ignoreBOM: true,
     }).decode(bytes);
   } catch {
     throw new Error("Secret input must be valid UTF-8");
   }
-  if (bytes.length === 0 && options.allowEmpty !== true) {
+  if (decoded.length === 0 && options.allowEmpty !== true) {
     throw new Error("Empty secret input requires --allow-empty");
   }
   return {
-    value,
+    value: decoded,
     byteLength: bytes.length,
     storage: fromFile ? "attachment" : "note",
   };
+}
+
+/**
+ * Normalizes the raw input for the storage form of the target. Note-backed
+ * items hold values, so trailing line endings added by `echo` or `cat` are
+ * stripped; attachment-backed items hold files and stay byte-exact. The empty
+ * check applies to the resolved value, so input that is only line endings
+ * requires `--allow-empty` for a note target but stays valid for an attachment.
+ */
+export function resolveSecretValue(
+  input: SecretInput,
+  storage: SecretStorage,
+  allowEmpty = false,
+): ResolvedSecretValue {
+  const value =
+    storage === "note" ? stripTrailingLineEndings(input.value) : input.value;
+  if (value.length === 0 && !allowEmpty) {
+    throw new Error("Empty secret input requires --allow-empty");
+  }
+  return { value, byteLength: Buffer.byteLength(value, "utf8"), storage };
 }
 
 async function readStdin(input: SecretInputStream): Promise<Buffer> {

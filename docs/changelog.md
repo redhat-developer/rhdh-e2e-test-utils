@@ -2,11 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.12] - Current
-
-### Added
-
-- `resolveSecretValue(input, storage, allowEmpty?)` with the `ResolvedSecretValue` and `SecretStorage` types: normalizes the raw `readSecretInput()` result for the storage form that is actually written and enforces `--allow-empty` on the resolved value.
+## [2.2.13] - Current
 
 ### Changed
 
@@ -15,11 +11,20 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `searchInputPlaceholder` / `searchInputAriaLabel` use `{ exact: true }` so they no longer match `Search...` or `Clear Search`.
+- Helm pod label selector no longer matches the PostgreSQL StatefulSet (`app.kubernetes.io/instance` alone). `scaleDownAndRestart` always scales RHDH back to 1 in a `finally` so a beforeAll abort cannot leave the deployment at 0 replicas.
+
+## [2.2.12]
+
+### Added
+
+- `resolveSecretValue(input, storage, allowEmpty?)` with the `ResolvedSecretValue` and `SecretStorage` types: normalizes the raw `readSecretInput()` result for the storage form that is actually written and enforces `--allow-empty` on the resolved value.
+
+### Fixed
+
 - Note-backed secret values are normalized: trailing `\r`/`\n` characters added by `echo` or `cat` are stripped on write and when reading existing items. This fixes `rhdh-e2e-secrets exec` failing on AWS credentials stored with a trailing newline, because the child environment now receives the same value as `$(cat file)`. Interior newlines in multiline values are preserved, and attachment-backed values remain byte-exact. Normalization follows the storage form that is written: `create` takes it from the input source, `update` keeps the existing item's form, and Bitwarden and GSM always receive the same value.
 - Mutation failure messages no longer end with `false` when the GSM error is not indeterminate.
 - Attachment-backed Bitwarden items are accepted when `bw` omits the `notes` field (it does so for `null`), and the notes-plus-attachment error now names the failing item instead of only the selector prefix.
-- `searchInputPlaceholder` / `searchInputAriaLabel` use `{ exact: true }` so they no longer match `Search...` or `Clear Search`.
-- Helm pod label selector no longer matches the PostgreSQL StatefulSet (`app.kubernetes.io/instance` alone). `scaleDownAndRestart` always scales RHDH back to 1 in a `finally` so a beforeAll abort cannot leave the deployment at 0 replicas.
 
 ## [2.2.11]
 

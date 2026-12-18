@@ -2,7 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.12] - Current
+## [2.2.13] - Current
+
+### Changed
+
+- Modernize `UIhelper` and shared page-object selectors toward Playwright role/label locators (RHIDP-18296). Public method names are unchanged. `HOME_PAGE_COMPONENTS.MuiAccordion` / `MuiCard` are renamed to `accordion` / `card`.
+- Harden `waitForLoad` so an empty DOM after `goto` cannot pass before the SPA mounts. `loginAsKeycloakUser` waits for a Sign In control and uses a 60s popup timeout.
+
+### Fixed
+
+- `searchInputPlaceholder` / `searchInputAriaLabel` use `{ exact: true }` so they no longer match `Search...` or `Clear Search`.
+- Helm pod label selector no longer matches the PostgreSQL StatefulSet (`app.kubernetes.io/instance` alone). `scaleDownAndRestart` always scales RHDH back to 1 in a `finally` so a beforeAll abort cannot leave the deployment at 0 replicas.
+
+## [2.2.12]
 
 ### Added
 

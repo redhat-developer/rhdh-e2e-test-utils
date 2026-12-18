@@ -1,6 +1,6 @@
 export const HOME_PAGE_COMPONENTS = {
-  MuiAccordion: 'div[class*="MuiAccordion-root-"]',
-  MuiCard: 'div[class*="MuiCard-root-"]',
+  accordion: '[class*="MuiAccordion-root"]',
+  card: '[class*="MuiCard-root"]',
 };
 
 export const SEARCH_OBJECTS_COMPONENTS = {
@@ -13,10 +13,10 @@ export const CATALOG_IMPORT_COMPONENTS = {
 };
 
 export const KUBERNETES_COMPONENTS = {
-  MuiAccordion: 'div[class*="MuiAccordion-root-"]',
+  accordion: '[class*="MuiAccordion-root"]',
   statusOk: 'span[aria-label="Status ok"]',
   podLogs: 'label[aria-label="get logs"]',
-  MuiSnackbarContent: 'div[class*="MuiSnackbarContent-message-"]',
+  snackbarContent: '[class*="SnackbarContent-message"]',
 };
 
 export const BACKSTAGE_SHOWCASE_COMPONENTS = {
@@ -24,8 +24,8 @@ export const BACKSTAGE_SHOWCASE_COMPONENTS = {
   tablePreviousPage: 'button[aria-label="Previous Page"]',
   tableLastPage: 'button[aria-label="Last Page"]',
   tableFirstPage: 'button[aria-label="First Page"]',
-  tableRows: 'table[class*="MuiTable-root-"] tbody tr',
-  tablePageSelectBox: 'div[class*="MuiTablePagination-input"]',
+  tableRows: "table tbody tr",
+  tablePageSelectBox: '[class*="TablePagination-input"]',
 };
 
 export const SETTINGS_PAGE_COMPONENTS = {

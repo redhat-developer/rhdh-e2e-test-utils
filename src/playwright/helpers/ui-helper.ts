@@ -4,8 +4,8 @@ import {
   UI_HELPER_ELEMENTS,
   WAIT_OBJECTS,
 } from "../page-objects/global-obj.js";
+import { HOME_PAGE_COMPONENTS } from "../page-objects/page-obj.js";
 import type { SidebarTabs } from "./navbar.js";
-import { SEARCH_OBJECTS_COMPONENTS } from "../page-objects/page-obj.js";
 
 export class UIhelper {
   private page: Page;
@@ -14,16 +14,43 @@ export class UIhelper {
     this.page = page;
   }
 
+  /** Wait until loading indicators stay clear briefly (avoids empty-DOM races). */
   async waitForLoad(timeout = 120000) {
-    for (const item of Object.values(WAIT_OBJECTS)) {
-      await this.page.waitForSelector(item, {
-        state: "hidden",
-        timeout: timeout,
-      });
+    await this.page.waitForLoadState("domcontentloaded");
+
+    const pollIntervalMs = 250;
+    const stableMs = 1000;
+    const deadline = Date.now() + timeout;
+    let clearStartedAt: number | undefined;
+
+    while (Date.now() < deadline) {
+      if (await this.isAnyLoadingIndicatorVisible()) {
+        clearStartedAt = undefined;
+      } else if (clearStartedAt === undefined) {
+        clearStartedAt = Date.now();
+      } else if (Date.now() - clearStartedAt >= stableMs) {
+        return;
+      }
+      await this.page.waitForTimeout(pollIntervalMs);
     }
+
+    throw new Error(
+      `waitForLoad timed out after ${timeout}ms waiting for loading indicators to clear`,
+    );
   }
 
-  /** Wait for MUI and BUI loading indicators to clear. Alias for {@link waitForLoad}. */
+  private async isAnyLoadingIndicatorVisible(): Promise<boolean> {
+    for (const item of Object.values(WAIT_OBJECTS)) {
+      for (const el of await this.page.locator(item).all()) {
+        if (await el.isVisible().catch(() => false)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Alias for {@link waitForLoad}. */
   async waitForAppReady(timeout = 120000) {
     await this.waitForLoad(timeout);
   }
@@ -64,14 +91,13 @@ export class UIhelper {
    * @param searchText - The text to be entered into the search input field.
    */
   async searchInputPlaceholder(searchText: string) {
-    await this.page.fill(
-      SEARCH_OBJECTS_COMPONENTS.placeholderSearch,
-      searchText,
-    );
+    await this.page
+      .getByPlaceholder("Search", { exact: true })
+      .fill(searchText);
   }
 
   async searchInputAriaLabel(searchText: string) {
-    await this.page.fill(SEARCH_OBJECTS_COMPONENTS.ariaLabelSearch, searchText);
+    await this.page.getByLabel("Search", { exact: true }).fill(searchText);
   }
 
   async pressTab() {
@@ -107,8 +133,11 @@ export class UIhelper {
     return button;
   }
 
+  /** Clicks a toggle button by its `title` attribute when aria-pressed is false. */
   async clickBtnByTitleIfNotPressed(title: string) {
-    const button = this.page.locator(`button[title="${title}"]`);
+    const button = this.page
+      .getByRole("button")
+      .and(this.page.getByTitle(title, { exact: true }));
     const isPressed = await button.getAttribute("aria-pressed");
 
     if (isPressed === "false") {
@@ -118,8 +147,7 @@ export class UIhelper {
 
   async clickByDataTestId(dataTestId: string) {
     const element = this.page.getByTestId(dataTestId);
-    await element.waitFor({ state: "visible" });
-    await element.dispatchEvent("click");
+    await element.click();
   }
 
   /**
@@ -149,11 +177,7 @@ export class UIhelper {
       timeout: options.timeout,
     });
 
-    if (options.force) {
-      await buttonElement.click({ force: true });
-    } else {
-      await buttonElement.click();
-    }
+    await buttonElement.click({ force: options.force });
   }
 
   async clickButtonByLabel(label: string | RegExp) {
@@ -164,25 +188,23 @@ export class UIhelper {
     let linkLocator: Locator;
 
     if (typeof options === "string") {
-      linkLocator = this.page.locator("a").filter({ hasText: options }).first();
+      linkLocator = this.page.getByRole("link", { name: options }).first();
     } else if ("href" in options) {
       linkLocator = this.page.locator(`a[href="${options.href}"]`).first();
     } else {
       linkLocator = this.page
-        .locator(`div[aria-label='${options.ariaLabel}'] a`)
+        .getByLabel(options.ariaLabel)
+        .getByRole("link")
         .first();
     }
 
-    await linkLocator.waitFor({ state: "visible" });
     await linkLocator.click();
   }
 
   async openProfileDropdown() {
-    const header = this.page.locator("nav[id='global-header']");
+    const header = this.page.locator("nav#global-header");
     await expect(header).toBeVisible();
-    await header
-      .locator("[data-testid='KeyboardArrowDownOutlinedIcon']")
-      .click();
+    await header.getByTestId("KeyboardArrowDownOutlinedIcon").click();
   }
 
   async goToPageUrl(url: string, heading?: string) {
@@ -209,13 +231,12 @@ export class UIhelper {
 
     if (typeof arg != "object") {
       linkLocator = this.page
-        .locator("a")
-        .getByText(arg, { exact: options.exact })
+        .getByRole("link", { name: arg, exact: options.exact })
         .first();
 
       notVisibleCheck = options?.notVisible ?? false;
     } else {
-      linkLocator = this.page.locator(`div[aria-label="${arg.label}"] a`);
+      linkLocator = this.page.getByLabel(arg.label).getByRole("link");
       notVisibleCheck = false;
     }
 
@@ -226,37 +247,42 @@ export class UIhelper {
     }
   }
 
-  private async isElementVisible(
-    locator: string,
+  private async isLocatorVisible(
+    locator: Locator,
     timeout = 10000,
     force = false,
   ): Promise<boolean> {
     try {
-      await this.page.waitForSelector(locator, {
+      await locator.first().waitFor({
         state: "visible",
-        timeout: timeout,
+        timeout,
       });
-      const button = this.page.locator(locator).first();
-      return button.isVisible();
+      return true;
     } catch (error) {
       if (force) throw error;
       return false;
     }
   }
 
+  /** True if a button with the given `title` attribute is visible. */
   async isBtnVisibleByTitle(text: string): Promise<boolean> {
-    const locator = `BUTTON[title="${text}"]`;
-    return await this.isElementVisible(locator);
+    return await this.isLocatorVisible(
+      this.page
+        .getByRole("button")
+        .and(this.page.getByTitle(text, { exact: true })),
+    );
   }
 
   async isBtnVisible(text: string): Promise<boolean> {
-    const locator = `button:has-text("${text}")`;
-    return await this.isElementVisible(locator);
+    // Same semantics as the old `button:has-text(...)` — match visible text, not
+    // accessible name (e.g. global-header profile is named "Settings").
+    return await this.isLocatorVisible(
+      this.page.getByRole("button").filter({ hasText: text }),
+    );
   }
 
   async isTextVisible(text: string, timeout = 10000): Promise<boolean> {
-    const locator = `:has-text("${text}")`;
-    return await this.isElementVisible(locator, timeout);
+    return await this.isLocatorVisible(this.page.getByText(text), timeout);
   }
 
   async verifyTextVisible(
@@ -269,16 +295,16 @@ export class UIhelper {
   }
 
   async verifyLinkVisible(text: string, timeout = 10000): Promise<void> {
-    const locator = this.page.locator(`a:has-text("${text}")`);
+    const locator = this.page.getByRole("link", { name: text });
     await expect(locator).toBeVisible({ timeout });
   }
 
   async openSidebar(navBarText: SidebarTabs) {
     const navLink = this.page
-      .locator(`nav a:has-text("${navBarText}")`)
+      .getByRole("navigation")
+      .getByRole("link", { name: navBarText })
       .first();
-    await navLink.waitFor({ state: "visible", timeout: 15_000 });
-    await navLink.click();
+    await navLink.click({ timeout: 15_000 });
   }
 
   async openCatalogSidebar(kind: string) {
@@ -286,7 +312,6 @@ export class UIhelper {
     await this.selectMuiBox("Kind", kind);
     await expect(async () => {
       await this.clickByDataTestId("user-picker-all");
-      await this.page.waitForTimeout(1_500);
       await this.verifyHeading(new RegExp(`all ${kind}`, "i"));
     }).toPass({
       intervals: [3_000],
@@ -295,18 +320,15 @@ export class UIhelper {
   }
 
   async openSidebarButton(navBarButtonLabel: string) {
-    const navLink = this.page.locator(
-      `nav button[aria-label="${navBarButtonLabel}"]`,
-    );
-    await navLink.waitFor({ state: "visible" });
+    const navLink = this.page
+      .getByRole("navigation")
+      .getByRole("button", { name: navBarButtonLabel });
     await navLink.click();
   }
 
   async selectMuiBox(label: string, value: string) {
-    await this.page.click(`div[aria-label="${label}"]`);
-    const optionSelector = `li[role="option"]:has-text("${value}")`;
-    await this.page.waitForSelector(optionSelector);
-    await this.page.click(optionSelector);
+    await this.page.getByLabel(label).click();
+    await this.page.getByRole("option", { name: value }).click();
   }
 
   async verifyRowsInTable(
@@ -314,25 +336,29 @@ export class UIhelper {
     exact: boolean = true,
   ) {
     for (const rowText of rowTexts) {
-      await this.verifyTextInLocator(`tr>td`, rowText, exact);
+      await this.verifyTextInLocator(
+        this.page.getByRole("cell"),
+        rowText,
+        exact,
+      );
     }
   }
 
   async waitForTextDisappear(text: string) {
-    await this.page.waitForSelector(`text=${text}`, { state: "detached" });
+    await this.page.getByText(text).waitFor({ state: "detached" });
   }
 
   async verifyText(text: string | RegExp, exact: boolean = true) {
-    await this.verifyTextInLocator("", text, exact);
+    await this.verifyTextInLocator(null, text, exact);
   }
 
   private async verifyTextInLocator(
-    locator: string,
+    scope: Locator | null,
     text: string | RegExp,
     exact: boolean,
   ) {
-    const elementLocator = locator
-      ? this.page.locator(locator).getByText(text, { exact }).first()
+    const elementLocator = scope
+      ? scope.getByText(text, { exact }).first()
       : this.page.getByText(text, { exact }).first();
 
     await elementLocator.waitFor({ state: "visible" });
@@ -385,7 +411,7 @@ export class UIhelper {
   ) {
     for (const rowText of rowTexts) {
       const rowLocator = this.page
-        .locator(`tr>th`)
+        .getByRole("columnheader")
         .getByText(rowText, { exact: exact })
         .first();
       await rowLocator.waitFor({ state: "visible" });
@@ -396,7 +422,7 @@ export class UIhelper {
 
   async verifyHeading(heading: string | RegExp, timeout: number = 20000) {
     const headingLocator = this.page
-      .locator("h1, h2, h3, h4, h5, h6")
+      .getByRole("heading")
       .filter({ hasText: heading })
       .first();
 
@@ -414,20 +440,19 @@ export class UIhelper {
   }
 
   async waitForTitle(text: string, level: number = 1) {
-    await this.page.waitForSelector(`h${level}:has-text("${text}")`);
+    await this.page
+      .getByRole("heading", { name: text, level })
+      .waitFor({ state: "visible" });
   }
 
   async clickTab(tabName: string) {
     const tabLocator = this.page.getByRole("tab", { name: tabName });
-    await tabLocator.waitFor({ state: "visible" });
     await tabLocator.click();
   }
 
   async verifyCellsInTable(texts: (string | RegExp)[]) {
     for (const text of texts) {
-      const cellLocator = this.page
-        .locator(UI_HELPER_ELEMENTS.MuiTableCell)
-        .filter({ hasText: text });
+      const cellLocator = this.page.getByRole("cell").filter({ hasText: text });
       const count = await cellLocator.count();
 
       if (count === 0) {
@@ -501,7 +526,7 @@ export class UIhelper {
     const row = this.page.locator(UI_HELPER_ELEMENTS.rowByText(uniqueRowText));
     await row.waitFor();
     await row
-      .locator("a")
+      .getByRole("link")
       .getByText(linkText, { exact: exact })
       .first()
       .click();
@@ -518,18 +543,28 @@ export class UIhelper {
   ) {
     const row = this.page.locator(UI_HELPER_ELEMENTS.rowByText(uniqueRowText));
     await row.waitFor();
-    await row
-      .locator(
-        `button:has-text("${textOrLabel}"), button[aria-label="${textOrLabel}"]`,
-      )
-      .first()
-      .click();
+    await row.getByRole("button", { name: textOrLabel }).first().click();
+  }
+
+  private cardByHeading(cardHeading: string): Locator {
+    return this.page
+      .locator(HOME_PAGE_COMPONENTS.card)
+      .filter({
+        has: this.page.getByText(cardHeading, { exact: true }),
+      })
+      .first();
+  }
+
+  private cardByText(cardText: string): Locator {
+    return this.page
+      .locator(HOME_PAGE_COMPONENTS.card)
+      .filter({ has: this.page.getByText(cardText) })
+      .first();
   }
 
   async verifyLinkinCard(cardHeading: string, linkText: string, exact = true) {
-    const link = this.page
-      .locator(UI_HELPER_ELEMENTS.MuiCard(cardHeading))
-      .locator("a")
+    const link = this.cardByHeading(cardHeading)
+      .getByRole("link")
       .getByText(linkText, { exact: exact })
       .first();
     await link.scrollIntoViewIfNeeded();
@@ -537,9 +572,7 @@ export class UIhelper {
   }
 
   async clickBtnInCard(cardText: string, btnText: string, exact = true) {
-    const cardLocator = this.page
-      .locator(UI_HELPER_ELEMENTS.MuiCardRoot(cardText))
-      .first();
+    const cardLocator = this.cardByText(cardText);
     await cardLocator.scrollIntoViewIfNeeded();
     await cardLocator
       .getByRole("button", { name: btnText, exact: exact })
@@ -552,8 +585,7 @@ export class UIhelper {
     text: string | RegExp,
     exact = true,
   ) {
-    const locator = this.page
-      .locator(UI_HELPER_ELEMENTS.MuiCard(cardHeading))
+    const locator = this.cardByHeading(cardHeading)
       .getByText(text, { exact: exact })
       .first();
     await locator.scrollIntoViewIfNeeded();
@@ -561,26 +593,29 @@ export class UIhelper {
   }
 
   async verifyTableHeadingAndRows(texts: string[]) {
-    // Wait for the table to load by checking for the presence of table rows
-    await this.page.waitForSelector("table tbody tr", { state: "visible" });
+    const table = this.page.getByRole("table");
+    await expect(table.getByRole("row").first()).toBeVisible();
     for (const column of texts) {
-      const columnSelector = `table th:has-text("${column}")`;
-      //check if  columnSelector has at least one element or more
-      const columnCount = await this.page.locator(columnSelector).count();
+      const columnCount = await table
+        .getByRole("columnheader")
+        .filter({ hasText: column })
+        .count();
       expect(columnCount).toBeGreaterThan(0);
     }
 
     // Checks if the table has at least one row with data
     // Excludes rows that have cells spanning multiple columns, such as "No data available" messages
-    const rowSelector = `table tbody tr:not(:has(td[colspan]))`;
-    const rowCount = await this.page.locator(rowSelector).count();
-    expect(rowCount).toBeGreaterThan(0);
+    const dataRows = table
+      .locator("tbody tr")
+      .filter({ hasNot: this.page.locator("td[colspan]") });
+    expect(await dataRows.count()).toBeGreaterThan(0);
   }
 
   async verifyTableIsEmpty() {
-    const rowSelector = `table tbody tr:not(:has(td[colspan]))`;
-    const rowCount = await this.page.locator(rowSelector).count();
-    expect(rowCount).toEqual(0);
+    const dataRows = this.page
+      .locator("table tbody tr")
+      .filter({ hasNot: this.page.locator("td[colspan]") });
+    expect(await dataRows.count()).toEqual(0);
   }
 
   async verifyAlertErrorMessage(message: string | RegExp) {

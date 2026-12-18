@@ -295,5 +295,6 @@ Base URL is configured as `/rhdh-e2e-test-utils/` in `config.ts`.
 | Utilities | `@red-hat-developer-hub/e2e-test-utils/utils` | `$`, `KubernetesClientHelper`, `WorkspacePaths`, etc. |
 | Teardown | `@red-hat-developer-hub/e2e-test-utils/teardown` | `registerTeardownNamespace` |
 | Orchestrator | `@red-hat-developer-hub/e2e-test-utils/orchestrator` | `installOrchestrator` |
+| PQC TLS | `@red-hat-developer-hub/e2e-test-utils/pqc` | `TLS_GROUPS`, `runOpensslSClientFromRhdhPod` |
 | ESLint | `@red-hat-developer-hub/e2e-test-utils/eslint` | `createEslintConfig` |
 | TypeScript | `@red-hat-developer-hub/e2e-test-utils/tsconfig` | Base TSConfig (JSON) |

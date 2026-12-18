@@ -124,6 +124,32 @@ test("formats provider actions with their actual collection names", () => {
   );
 });
 
+test("formats the resolved storage form and byte count", () => {
+  const plan: MutationPlan = {
+    command: "update",
+    collection: "rhdh-qe",
+    bitwardenCollection: "Rhdh Qe Ci Secrets",
+    gsmCollection: "rhdh-qe",
+    bitwardenPath: "rhdh/TEST",
+    gsmPath: "rhdh/TEST",
+    byteLength: 9,
+    storage: "note",
+    existingStorage: "attachment",
+    bitwardenAction: "update",
+    gsmAction: "update",
+  };
+
+  assert.equal(
+    formatMutationResult("applied", plan),
+    [
+      "Applied: update rhdh-qe/rhdh/TEST",
+      "Bitwarden: update Rhdh Qe Ci Secrets/rhdh/TEST (note)",
+      "GSM: update rhdh-qe/rhdh/TEST",
+      "Input: 9 bytes",
+    ].join("\n"),
+  );
+});
+
 test("supports short exec profile and workspace options", () => {
   assert.deepEqual(
     parseCliArguments([

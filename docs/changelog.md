@@ -2,12 +2,37 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.10] - Current
+## [2.2.13] - Current
 
 ### Fixed
 
 - OpenLDAP helper defaults to the published public image `quay.io/rhdh-test/security:openldap-ubi10.2` instead of the non-existent nested repo `.../openldap-ubi10.2:latest` (RHDHBUGS-4186). Uses `imagePullPolicy: IfNotPresent` for the pinned tag.
 - `waitForPodsWithFailureDetection()` includes the container waiting message in thrown errors (e.g. `unauthorized` / `manifest unknown`) so image-pull failures are diagnosable from the failure text alone.
+
+## [2.2.12]
+
+### Added
+
+- `resolveSecretValue(input, storage, allowEmpty?)` with the `ResolvedSecretValue` and `SecretStorage` types: normalizes the raw `readSecretInput()` result for the storage form that is actually written and enforces `--allow-empty` on the resolved value.
+
+### Fixed
+
+- Note-backed secret values are normalized: trailing `\r`/`\n` characters added by `echo` or `cat` are stripped on write and when reading existing items. This fixes `rhdh-e2e-secrets exec` failing on AWS credentials stored with a trailing newline, because the child environment now receives the same value as `$(cat file)`. Interior newlines in multiline values are preserved, and attachment-backed values remain byte-exact. Normalization follows the storage form that is written: `create` takes it from the input source, `update` keeps the existing item's form, and Bitwarden and GSM always receive the same value.
+- Mutation failure messages no longer end with `false` when the GSM error is not indeterminate.
+- Attachment-backed Bitwarden items are accepted when `bw` omits the `notes` field (it does so for `null`), and the notes-plus-attachment error now names the failing item instead of only the selector prefix.
+
+## [2.2.11]
+
+### Added
+
+- New `./pqc` export: `TLS_GROUPS` (`X25519` / `X25519MLKEM768`) plus `runOpensslSClientFromRhdhPod()`, `resolvedKeyExchangeGroup()` and `parseOpensslSClientOutput()` helpers that run `openssl s_client` inside the RHDH hub pod to verify hybrid post-quantum TLS 1.3 handshakes against in-cluster Services (east-west, no Route involved). The hub pod is resolved by label for both the Helm and Operator installs; pass `method: rhdh.deploymentConfig.method` so the operator selector is used when the install method comes from `configure({ method: "operator" })` rather than `INSTALLATION_METHOD`. Failing to find the pod or to run the command now throws instead of returning a clean-looking handshake result.
+
+## [2.2.10]
+
+### Added
+
+- `installOrchestratorCandidate()` installs the requested OpenShift Serverless Logic CSV from a candidate catalog. It approves only the initial InstallPlan and can verify the operator image digest.
+- Set `E2E_KEEP_NAMESPACES=true` to retain test namespaces in CI without skipping diagnostic log collection on failure.
 
 ## [2.2.9]
 

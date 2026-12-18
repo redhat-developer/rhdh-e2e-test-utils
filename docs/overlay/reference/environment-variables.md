@@ -181,6 +181,22 @@ These are used by `run-e2e.sh` (the [unified test runner](/overlay/reference/run
 In nightly mode (`E2E_NIGHTLY_MODE=true`), `E2E_TEST_UTILS_VERSION` defaults to `latest`.
 :::
 
+## Orchestrator Logic Candidate
+
+Set these variables when running `run-e2e.sh -w orchestrator --install-logic-candidate`
+against a prepared release-candidate catalog. GA runs do not need them.
+
+| Variable | Description |
+| --- | --- |
+| `LOGIC_OPERATOR_SOURCE` | Candidate CatalogSource in `openshift-marketplace` (required for RC). |
+| `LOGIC_OPERATOR_STARTING_CSV` | Exact Logic CSV to install (required for RC). |
+| `LOGIC_OPERATOR_CHANNEL` | Candidate channel; defaults to `stable`. |
+| `LOGIC_OPERATOR_IMAGE_DIGEST` | Optional expected `sha256:…` digest of the Logic `manager` container in the installed CSV. |
+| `E2E_KEEP_NAMESPACES` | Set to `true` to retain CI namespaces for diagnostics without skipping failure log collection. |
+
+See [the Orchestrator installer API](/api/deployment/orchestrator#installorchestratorcandidate)
+for cluster requirements.
+
 ## Setting Variables
 
 ### In .env File (Local Development)

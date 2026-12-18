@@ -2,11 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.12] - Current
+## [2.2.13] - Current
 
 ### Added
 
 - `RHDH_IMAGE` environment variable: deploys the given image reference over the Helm chart default by setting `upstream.backstage.image`. Accepts `registry/repository:tag`, `registry/repository@sha256:…` or both (the digest wins when both are present). Helm only.
+
+## [2.2.12]
+
+### Added
+
 - `resolveSecretValue(input, storage, allowEmpty?)` with the `ResolvedSecretValue` and `SecretStorage` types: normalizes the raw `readSecretInput()` result for the storage form that is actually written and enforces `--allow-empty` on the resolved value.
 
 ### Fixed

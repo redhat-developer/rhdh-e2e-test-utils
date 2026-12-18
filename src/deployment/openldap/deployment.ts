@@ -15,7 +15,7 @@ import type {
 } from "./types.js";
 
 /**
- * Orchestrator-style OpenLDAP helper (quay.io/rhdh-test/security/openldap-ubi10.2).
+ * Orchestrator-style OpenLDAP helper (quay.io/rhdh-test/security:openldap-ubi10.2).
  * Call from test.runOnce — not globalSetup. Deploys into the Playwright project namespace.
  */
 export class OpenLDAPHelper {
@@ -192,7 +192,7 @@ spec:
       containers:
         - name: openldap
           image: ${cfg.imageRepository}:${cfg.imageTag}
-          imagePullPolicy: Always
+          imagePullPolicy: IfNotPresent
           ports:
             - name: ldap
               containerPort: ${cfg.port}

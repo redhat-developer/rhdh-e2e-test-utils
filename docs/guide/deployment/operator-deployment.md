@@ -32,7 +32,7 @@ Create a Backstage CR to define your RHDH instance.
 ### Example: `tests/config/subscription.yaml`
 
 ```yaml
-apiVersion: rhdh.redhat.com/v1alpha3
+apiVersion: rhdh.redhat.com/v1alpha5
 kind: Backstage
 metadata:
   name: backstage
@@ -102,7 +102,7 @@ GITHUB_TOKEN=ghp_xxxxx
 ### `tests/config/subscription.yaml`
 
 ```yaml
-apiVersion: rhdh.redhat.com/v1alpha3
+apiVersion: rhdh.redhat.com/v1alpha5
 kind: Backstage
 metadata:
   name: backstage

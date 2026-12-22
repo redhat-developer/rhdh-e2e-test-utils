@@ -1,4 +1,6 @@
 import assert from "node:assert";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, describe, it, mock } from "node:test";
 import { request } from "@playwright/test";
 import { CatalogApiHelper } from "./catalog-api-helper.js";
@@ -97,5 +99,76 @@ describe("CatalogApiHelper", () => {
     );
 
     assert.strictEqual(description, "updated description");
+  });
+
+  describe("against a real server", () => {
+    async function withServer(
+      respond: (requestCount: number) => "reset" | 200 | 503,
+      run: (url: string, requestCount: () => number) => Promise<void>,
+    ): Promise<void> {
+      let count = 0;
+      const server = createServer((req, res) => {
+        const action = respond(++count);
+        if (action === "reset") {
+          req.socket.destroy();
+          return;
+        }
+        res.writeHead(action, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            relations: [{ type: "hasMember", targetRef: "user:default/alice" }],
+          }),
+        );
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve),
+      );
+      try {
+        const { port } = server.address() as AddressInfo;
+        await run(`http://127.0.0.1:${port}`, () => count);
+      } finally {
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    }
+
+    it("getGroupMembers recovers when the connection is reset", async () => {
+      await withServer(
+        (n) => (n === 1 ? "reset" : 200),
+        async (url, requestCount) => {
+          assert.deepStrictEqual(
+            await CatalogApiHelper.getGroupMembers(url, token, "my-group"),
+            ["alice"],
+          );
+          assert.strictEqual(requestCount(), 2);
+        },
+      );
+    });
+
+    it("getGroupMembers rejects when the connection keeps being reset", async () => {
+      await withServer(
+        () => "reset",
+        async (url, requestCount) => {
+          await assert.rejects(
+            CatalogApiHelper.getGroupMembers(url, token, "my-group"),
+            /socket hang up|ECONNRESET/,
+          );
+          assert.strictEqual(requestCount(), 4);
+        },
+      );
+    });
+
+    it("getGroupMembers does not retry HTTP errors", async () => {
+      await withServer(
+        () => 503,
+        async (url, requestCount) => {
+          await assert.rejects(
+            CatalogApiHelper.getGroupMembers(url, token, "my-group"),
+            /503/,
+          );
+          assert.strictEqual(requestCount(), 1);
+        },
+      );
+    });
   });
 });

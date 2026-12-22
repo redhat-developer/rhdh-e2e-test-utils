@@ -2,7 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.13] - Current
+## [2.2.14] - Current
+
+### Fixed
+
+- `CatalogApiHelper` lookups (`getEntity()`, `entityExists()`, `getEntityDescription()`, `getGroupEntity()`, `getGroupMembers()`) retry up to 3 times when the connection is reset (`socket hang up` / `ECONNRESET`). `expect.poll` does not retry a callback that throws, so one dropped connection used to fail the whole poll. HTTP error responses are still thrown without a retry.
+
+## [2.2.13]
 
 ### Fixed
 

@@ -36,7 +36,7 @@ static async getEntity(
 ): Promise<unknown>
 ```
 
-Fetches `GET /api/catalog/entities/by-name/{kind}/{namespace}/{name}`.
+Fetches `GET /api/catalog/entities/by-name/{kind}/{namespace}/{name}`. Retries up to 3 times when the connection is reset; throws on HTTP error responses without retrying. The other lookups use this method and behave the same way.
 
 ### `getEntityDescription()`
 

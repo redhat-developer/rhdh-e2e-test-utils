@@ -8,6 +8,11 @@ import {
   buildUsersDn,
   buildGroupsDn,
 } from "./constants.js";
+import {
+  applyOpenldapTlsSecret,
+  deleteOpenldapTls,
+  generateOpenldapTls,
+} from "./tls.js";
 import type {
   OpenLDAPDeploymentOptions,
   OpenLDAPDeploymentConfig,
@@ -17,6 +22,9 @@ import type {
 /**
  * Orchestrator-style OpenLDAP helper (quay.io/rhdh-test/security:openldap-ubi10.2).
  * Call from test.runOnce — not globalSetup. Deploys into the Playwright project namespace.
+ *
+ * Pass `{ enableTls: true }` for LDAPS (port 1636) so openssl s_client PQC probes
+ * can negotiate TLS 1.3 against the peer's OpenSSL stack.
  */
 export class OpenLDAPHelper {
   public k8sClient = new KubernetesClientHelper();
@@ -35,10 +43,26 @@ export class OpenLDAPHelper {
     this._log(`Starting OpenLDAP deployment in ${namespace}...`);
 
     await this.k8sClient.createNamespaceIfNotExists(namespace);
+
+    if (this.deploymentConfig.enableTls) {
+      const hostname = this.getServiceHost();
+      const secretName = this._tlsSecretName();
+      const material = await generateOpenldapTls(hostname);
+      try {
+        await applyOpenldapTlsSecret(namespace, secretName, material);
+      } finally {
+        await deleteOpenldapTls(material);
+      }
+    }
+
     await this._applyManifests();
     await this.waitUntilReady();
     this.ldapUrl = this.getServiceUrl();
-    this._log(`OpenLDAP ready at ${this.ldapUrl}`);
+    this._log(
+      this.deploymentConfig.enableTls
+        ? `OpenLDAP ready at ${this.ldapUrl} (LDAPS ${this.getLdapsUrl()})`
+        : `OpenLDAP ready at ${this.ldapUrl}`,
+    );
   }
 
   /**
@@ -58,6 +82,17 @@ export class OpenLDAPHelper {
     }
   }
 
+  /** Same-namespace Service DNS host (for openssl s_client / in-cluster clients). */
+  getServiceHost(): string {
+    const { releaseName, namespace } = this.deploymentConfig;
+    if (!namespace) {
+      throw new Error(
+        "OpenLDAP namespace is not set — call deploy(namespace) first",
+      );
+    }
+    return `${releaseName}.${namespace}.svc`;
+  }
+
   /** Cluster-internal LDAP URL (Keycloak federation / RHDH ldapOrg). */
   getServiceUrl(): string {
     const { releaseName, namespace, port } = this.deploymentConfig;
@@ -67,6 +102,31 @@ export class OpenLDAPHelper {
       );
     }
     return `ldap://${releaseName}.${namespace}.svc.cluster.local:${port}`;
+  }
+
+  /** Cluster-internal LDAPS URL. Requires `enableTls: true`. */
+  getLdapsUrl(): string {
+    if (!this.deploymentConfig.enableTls) {
+      throw new Error(
+        "OpenLDAP LDAPS is not enabled — construct with { enableTls: true }",
+      );
+    }
+    const { releaseName, namespace, ldapsPort } = this.deploymentConfig;
+    if (!namespace) {
+      throw new Error(
+        "OpenLDAP namespace is not set — call deploy(namespace) first",
+      );
+    }
+    return `ldaps://${releaseName}.${namespace}.svc.cluster.local:${ldapsPort}`;
+  }
+
+  getLdapsPort(): number {
+    if (!this.deploymentConfig.enableTls) {
+      throw new Error(
+        "OpenLDAP LDAPS is not enabled — construct with { enableTls: true }",
+      );
+    }
+    return this.deploymentConfig.ldapsPort;
   }
 
   getBindConfig(): OpenLDAPBindConfig {
@@ -103,9 +163,16 @@ export class OpenLDAPHelper {
   }
 
   async teardown(): Promise<void> {
-    const { namespace, releaseName } = this.deploymentConfig;
+    const { namespace, releaseName, enableTls } = this.deploymentConfig;
     this._log(`Tearing down OpenLDAP ${releaseName} in ${namespace}...`);
     await $`kubectl delete deployment,svc,configmap -l app.kubernetes.io/instance=${releaseName} -n ${namespace} --ignore-not-found=true`.nothrow();
+    if (enableTls) {
+      await $`kubectl delete secret ${this._tlsSecretName()} -n ${namespace} --ignore-not-found=true`.nothrow();
+    }
+  }
+
+  private _tlsSecretName(): string {
+    return `${this.deploymentConfig.releaseName}-tls`;
   }
 
   private _buildDeploymentConfig(
@@ -121,6 +188,8 @@ export class OpenLDAPHelper {
       usersOu: options.usersOu ?? DEFAULT_OPENLDAP_CONFIG.usersOu,
       groupsOu: options.groupsOu ?? DEFAULT_OPENLDAP_CONFIG.groupsOu,
       port: options.port ?? DEFAULT_OPENLDAP_CONFIG.port,
+      ldapsPort: options.ldapsPort ?? DEFAULT_OPENLDAP_CONFIG.ldapsPort,
+      enableTls: options.enableTls ?? DEFAULT_OPENLDAP_CONFIG.enableTls,
       imageRepository:
         options.imageRepository ?? DEFAULT_OPENLDAP_CONFIG.imageRepository,
       imageTag: options.imageTag ?? DEFAULT_OPENLDAP_CONFIG.imageTag,
@@ -135,6 +204,52 @@ export class OpenLDAPHelper {
     }
 
     const seedContent = fs.readFileSync(cfg.seedLdifFile, "utf-8");
+    const tlsSecretName = this._tlsSecretName();
+    const probePort = cfg.enableTls ? "ldaps" : "ldap";
+
+    const ldapsServicePort = cfg.enableTls
+      ? `
+    - name: ldaps
+      port: ${cfg.ldapsPort}
+      targetPort: ldaps`
+      : "";
+
+    const ldapsContainerPort = cfg.enableTls
+      ? `
+            - name: ldaps
+              containerPort: ${cfg.ldapsPort}`
+      : "";
+
+    const tlsEnv = cfg.enableTls
+      ? `
+            - name: LDAP_ENABLE_TLS
+              value: "yes"
+            - name: LDAP_LDAPS_PORT_NUMBER
+              value: "${cfg.ldapsPort}"
+            - name: LDAP_TLS_CERT_FILE
+              value: /certs/tls.crt
+            - name: LDAP_TLS_KEY_FILE
+              value: /certs/tls.key
+            - name: LDAP_TLS_CA_FILE
+              value: /certs/ca.crt`
+      : `
+            - name: LDAP_ENABLE_TLS
+              value: "no"`;
+
+    const tlsVolumeMount = cfg.enableTls
+      ? `
+            - name: tls
+              mountPath: /certs
+              readOnly: true`
+      : "";
+
+    const tlsVolume = cfg.enableTls
+      ? `
+        - name: tls
+          secret:
+            secretName: ${tlsSecretName}`
+      : "";
+
     const manifest = `
 apiVersion: v1
 kind: ConfigMap
@@ -167,7 +282,7 @@ spec:
   ports:
     - name: ldap
       port: ${cfg.port}
-      targetPort: ldap
+      targetPort: ldap${ldapsServicePort}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -195,7 +310,7 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - name: ldap
-              containerPort: ${cfg.port}
+              containerPort: ${cfg.port}${ldapsContainerPort}
           # restricted-v2 drops ALL capabilities unless NET_BIND_SERVICE is added
           # explicitly (otherwise: "slappasswd: Operation not permitted").
           securityContext:
@@ -216,20 +331,20 @@ spec:
             - name: LDAP_CUSTOM_LDIF_DIR
               value: /ldifs
             - name: LDAP_ALLOW_ANON_BINDING
-              value: "no"
+              value: "no"${tlsEnv}
           volumeMounts:
             - name: seed
               mountPath: /ldifs
-              readOnly: true
+              readOnly: true${tlsVolumeMount}
           readinessProbe:
             tcpSocket:
-              port: ldap
+              port: ${probePort}
             initialDelaySeconds: 10
             periodSeconds: 5
             failureThreshold: 12
           livenessProbe:
             tcpSocket:
-              port: ldap
+              port: ${probePort}
             initialDelaySeconds: 30
             periodSeconds: 10
             failureThreshold: 6
@@ -243,7 +358,7 @@ spec:
       volumes:
         - name: seed
           configMap:
-            name: ${cfg.releaseName}-seed
+            name: ${cfg.releaseName}-seed${tlsVolume}
 `;
 
     await runQuietUnlessFailure`echo ${manifest} | kubectl apply -f -`;

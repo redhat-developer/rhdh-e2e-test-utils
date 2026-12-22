@@ -40,14 +40,14 @@ podman run --rm --entrypoint ldd quay.io/rhdh-test/security:openldap-ubi10.2 \
 
 ## Defaults
 
-| Setting    | Value                                    |
-| ---------- | ---------------------------------------- |
-| Base DN    | `dc=rhdh,dc=test`                        |
-| Admin      | `cn=admin,dc=rhdh,dc=test` / `user1pass` |
-| LDAP port  | `1389`                                   |
-| LDAPS port | `1636` (only if TLS enabled)             |
-| TLS        | off (`LDAP_ENABLE_TLS=no`)               |
-| User       | UID `1001` (OpenShift-friendly)          |
+| Setting    | Value                                                                |
+| ---------- | -------------------------------------------------------------------- |
+| Base DN    | `dc=rhdh,dc=test`                                                    |
+| Admin      | `cn=admin,dc=rhdh,dc=test` / `user1pass`                             |
+| LDAP port  | `1389`                                                               |
+| LDAPS port | `1636` (only if TLS enabled)                                         |
+| TLS        | off by default; `OpenLDAPHelper({ enableTls: true })` turns LDAPS on |
+| User       | UID `1001` (OpenShift-friendly)                                      |
 
 Seed users: `user1`, `user2`, `user3`, `rhdh-admin` (password `user1pass`).
 

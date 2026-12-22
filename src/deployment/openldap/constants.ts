@@ -15,6 +15,8 @@ export const DEFAULT_OPENLDAP_CONFIG = {
   usersOu: "users",
   groupsOu: "groups",
   port: 1389,
+  ldapsPort: 1636,
+  enableTls: false,
   imageRepository: "quay.io/rhdh-test/security",
   imageTag: "openldap-ubi10.2",
 };

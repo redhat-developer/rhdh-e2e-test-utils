@@ -13,7 +13,10 @@ auth:
         signIn:
           resolvers:
             - resolver: emailLocalPartMatchingUserEntityName
-signInPage: oidc
+# app-auth >= 1.2.0 no longer adds the Guest button implicitly, so list it
+# explicitly for suites that call loginAsGuest() (the guest backend module is
+# enabled in dynamic-plugins.yaml).
+signInPage: [oidc, guest]
 catalog:
   rules:
     - allow: [User, Group]

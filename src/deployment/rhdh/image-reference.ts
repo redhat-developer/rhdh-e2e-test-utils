@@ -1,6 +1,5 @@
 /**
- * Parsed container image reference for the RHDH Helm chart
- * (`upstream.backstage.image`).
+ * Parsed container image reference for the RHDH Helm chart (`image`).
  *
  * `tag` and `digest` are both optional individually, but at least one of them
  * must be present. When both are set the digest wins — that is how the chart's
@@ -89,18 +88,24 @@ export function parseImageReference(reference: string): ImageReference {
 }
 
 /**
- * Merge a parsed image reference into Helm values at `upstream.backstage.image`,
- * preserving any other values in that tree. The RHDH chart renders that block
- * through the Bitnami `common.images.image` helper, so a digest wins over a tag.
+ * Merge a parsed image reference into Helm values at `image`, preserving any
+ * other values in that tree. The RHDH chart renders that block through the
+ * Bitnami `common.images.image` helper, so a digest wins over a tag.
+ *
+ * When a tag-only override is applied we clear `digest` to `""` so the chart's
+ * default digest (if any) does not win over the requested tag.
  */
 export function setHelmImage(
   values: Record<string, unknown>,
   image: ImageReference,
 ): void {
-  const upstream = (values.upstream ??= {}) as Record<string, unknown>;
-  const backstage = (upstream.backstage ??= {}) as Record<string, unknown>;
-  backstage.image = {
-    ...((backstage.image as Record<string, unknown> | undefined) ?? {}),
+  const current = (values.image as Record<string, unknown> | undefined) ?? {};
+  const merged: Record<string, unknown> = {
+    ...current,
     ...image,
   };
+  if (image.tag && !image.digest) {
+    merged.digest = "";
+  }
+  values.image = merged;
 }

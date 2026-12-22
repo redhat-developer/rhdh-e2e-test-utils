@@ -80,7 +80,7 @@ describe("parseImageReference", () => {
 });
 
 describe("setHelmImage", () => {
-  it("creates the upstream.backstage.image tree", () => {
+  it("creates the image tree at top level", () => {
     const values: Record<string, unknown> = {};
     setHelmImage(values, {
       registry: "quay.io",
@@ -88,14 +88,11 @@ describe("setHelmImage", () => {
       tag: "next",
     });
     assert.deepStrictEqual(values, {
-      upstream: {
-        backstage: {
-          image: {
-            registry: "quay.io",
-            repository: "rhdh/rhdh-hub",
-            tag: "next",
-          },
-        },
+      image: {
+        registry: "quay.io",
+        repository: "rhdh/rhdh-hub",
+        tag: "next",
+        digest: "",
       },
     });
   });
@@ -103,7 +100,6 @@ describe("setHelmImage", () => {
   it("keeps unrelated values in the same trees", () => {
     const values: Record<string, unknown> = {
       upstream: {
-        ingress: { host: "rhdh.example.com" },
         backstage: { appConfig: { app: { title: "RHDH" } } },
       },
       extraEnvFrom: [{ secretRef: { name: "secrets" } }],
@@ -115,23 +111,27 @@ describe("setHelmImage", () => {
     });
     assert.deepStrictEqual(values, {
       upstream: {
-        ingress: { host: "rhdh.example.com" },
         backstage: {
           appConfig: { app: { title: "RHDH" } },
-          image: {
-            registry: "quay.io",
-            repository: "rhdh/rhdh-hub",
-            tag: "pr-1",
-          },
         },
       },
       extraEnvFrom: [{ secretRef: { name: "secrets" } }],
+      image: {
+        registry: "quay.io",
+        repository: "rhdh/rhdh-hub",
+        tag: "pr-1",
+        digest: "",
+      },
     });
   });
 
   it("overrides an existing image tag but keeps its other fields", () => {
     const values: Record<string, unknown> = {
-      upstream: { backstage: { image: { pullPolicy: "Always", tag: "old" } } },
+      image: {
+        pullPolicy: "Always",
+        tag: "old",
+        digest: "sha256:" + "c".repeat(64),
+      },
     };
     setHelmImage(values, {
       registry: "quay.io",
@@ -139,30 +139,64 @@ describe("setHelmImage", () => {
       tag: "new",
     });
     assert.deepStrictEqual(values, {
-      upstream: {
-        backstage: {
-          image: {
-            pullPolicy: "Always",
-            tag: "new",
-            registry: "quay.io",
-            repository: "rhdh/rhdh-hub",
-          },
-        },
+      image: {
+        pullPolicy: "Always",
+        tag: "new",
+        registry: "quay.io",
+        repository: "rhdh/rhdh-hub",
+        digest: "",
       },
     });
   });
 
   it("adds a digest without dropping the existing tag", () => {
     const values: Record<string, unknown> = {
-      upstream: { backstage: { image: { tag: "next" } } },
+      image: { tag: "next" },
     };
     setHelmImage(values, {
       registry: "quay.io",
       repository: "rhdh/rhdh-hub",
       digest: "sha256:" + "b".repeat(64),
     });
-    const image = (values as any).upstream.backstage.image;
+    const image = values.image as Record<string, unknown>;
     assert.strictEqual(image.tag, "next");
     assert.strictEqual(image.digest, "sha256:" + "b".repeat(64));
+  });
+
+  it("clears digest for tag-only overrides", () => {
+    const values: Record<string, unknown> = {
+      image: {
+        registry: "quay.io",
+        repository: "rhdh-community/rhdh",
+        tag: "next",
+        digest: DIGEST,
+      },
+    };
+    setHelmImage(values, {
+      registry: "quay.io",
+      repository: "rhdh/rhdh-hub",
+      tag: "pr-5699",
+    });
+    const image = values.image as Record<string, unknown>;
+    assert.deepStrictEqual(image.digest, "");
+    assert.strictEqual(image.tag, "pr-5699");
+  });
+
+  it("keeps both tag and digest when both are set", () => {
+    const values: Record<string, unknown> = {};
+    setHelmImage(values, {
+      registry: "quay.io",
+      repository: "rhdh/rhdh-hub",
+      tag: "pr-5699",
+      digest: DIGEST,
+    });
+    assert.deepStrictEqual(values, {
+      image: {
+        registry: "quay.io",
+        repository: "rhdh/rhdh-hub",
+        tag: "pr-5699",
+        digest: DIGEST,
+      },
+    });
   });
 });

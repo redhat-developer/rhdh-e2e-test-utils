@@ -33,9 +33,10 @@ The value must be a full reference with a registry and either a tag or a digest
 pins the exact bytes and is the better choice for reproducible runs; when a tag
 and a digest are both present the chart renders the digest.
 
-The override is applied to the Helm values (`upstream.backstage.image`) and is
-not supported with `INSTALLATION_METHOD=operator`, where the image comes from
-the Backstage CR.
+The override is applied to the Helm values (`image`) and is not supported with
+`INSTALLATION_METHOD=operator`, where the image comes from the Backstage CR.
+When only a tag is set the chart's `digest` is cleared so the default digest
+does not win over the requested tag.
 
 ## Helm Values File
 

@@ -100,6 +100,7 @@ describe("setHelmImage", () => {
   it("keeps unrelated values in the same trees", () => {
     const values: Record<string, unknown> = {
       upstream: {
+        ingress: { host: "rhdh.example.com" },
         backstage: { appConfig: { app: { title: "RHDH" } } },
       },
       extraEnvFrom: [{ secretRef: { name: "secrets" } }],
@@ -111,6 +112,7 @@ describe("setHelmImage", () => {
     });
     assert.deepStrictEqual(values, {
       upstream: {
+        ingress: { host: "rhdh.example.com" },
         backstage: {
           appConfig: { app: { title: "RHDH" } },
         },

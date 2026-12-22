@@ -52,6 +52,10 @@ spec:
     enableLocalDb: true
 ```
 
+### Dynamic Plugins Volume
+
+The default Backstage CR sets the `dynamic-plugins-root` ephemeral volume request to 5Gi. The operator default is 2Gi, which is too small for the current catalog index and makes `install-dynamic-plugins` fail with `ENOSPC`. If a workspace `tests/config/subscription.yaml` defines its own `spec.deployment.patch...volumes` list, that list replaces the default one entirely (the merge uses array strategy `replace`), so it must include a `dynamic-plugins-root` entry with the storage it needs.
+
 ## Version Selection
 
 For operator deployments, the version is determined by the operator version installed on the cluster. The `version` option in deployment config is less relevant for operator deployments.

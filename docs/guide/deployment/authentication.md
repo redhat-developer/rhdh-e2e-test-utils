@@ -48,7 +48,9 @@ SKIP_KEYCLOAK_DEPLOYMENT=true yarn playwright test
 
 Keycloak provides OIDC authentication for realistic auth testing.
 
-This profile signs in with stock OIDC (`auth.providers.oidc`, `signInPage: oidc`) against a Keycloak IdP, and loads `oidc-provider` plus the Keycloak catalog module as dynamic plugins. You do not need to add those packages to the workspace `dynamic-plugins.yaml`.
+This profile signs in with OIDC (`auth.providers.oidc`) against a Keycloak IdP, and its sign-in page offers both OIDC and Guest (`signInPage: [oidc, guest]`). It loads `oidc-provider`, the guest provider module, plus the Keycloak catalog module as dynamic plugins. You do not need to add those packages to the workspace `dynamic-plugins.yaml`.
+
+The guest backend module is enabled so suites can call `loginAsGuest()` (for example topology RBAC checks). app-auth 1.2.0 and later no longer add a Guest button implicitly, which is why `guest` is listed in `signInPage`; on older app-auth the `guest` entry is ignored and the page stays OIDC-only. To show only OIDC, set `signInPage: oidc` in the workspace `tests/config/app-config-rhdh.yaml`; the workspace value replaces the preset list.
 
 ### Configuration
 

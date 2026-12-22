@@ -1,7 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { deepMerge } from "../../utils/merge-yamls.js";
+import { deepMerge, mergeYamlFiles } from "../../utils/merge-yamls.js";
 import { getNormalizedPluginMergeKey } from "../../utils/plugin-metadata.js";
+import { AUTH_CONFIG_PATHS, DEFAULT_CONFIG_PATHS } from "./constants.js";
 
 /**
  * Tests the merge behavior used when user dynamic-plugins config does not exist:
@@ -108,5 +109,60 @@ describe("dynamic-plugins merge (no user config path)", () => {
     const includes = merged.includes as unknown[];
     assert.strictEqual(includes?.length, 1);
     assert.strictEqual(includes[0], "dynamic-plugins.default.yaml");
+  });
+});
+
+describe("keycloak auth preset app-config", () => {
+  it("lists OIDC and guest on the sign-in page", async () => {
+    const appConfig = await mergeYamlFiles([
+      AUTH_CONFIG_PATHS.keycloak.appConfig,
+    ]);
+    assert.deepStrictEqual(appConfig.signInPage, ["oidc", "guest"]);
+  });
+
+  it("lets a workspace replace the sign-in page list with a scalar", async () => {
+    const preset = await mergeYamlFiles([AUTH_CONFIG_PATHS.keycloak.appConfig]);
+    const merged = deepMerge(preset, { signInPage: "oidc" });
+    assert.strictEqual(merged.signInPage, "oidc");
+  });
+});
+
+type BackstageCR = {
+  spec?: {
+    deployment?: {
+      patch?: {
+        spec?: {
+          template?: {
+            spec?: {
+              volumes?: Array<{
+                name?: string;
+                ephemeral?: {
+                  volumeClaimTemplate?: {
+                    spec?: { resources?: { requests?: { storage?: string } } };
+                  };
+                };
+              }>;
+            };
+          };
+        };
+      };
+    };
+  };
+};
+
+describe("default operator subscription", () => {
+  it("requests 5Gi for the dynamic-plugins-root ephemeral volume", async () => {
+    const subscription = (await mergeYamlFiles([
+      DEFAULT_CONFIG_PATHS.operator.subscription,
+    ])) as BackstageCR;
+    const volumes =
+      subscription.spec?.deployment?.patch?.spec?.template?.spec?.volumes ?? [];
+    const root = volumes.find(
+      (volume) => volume.name === "dynamic-plugins-root",
+    );
+    assert.strictEqual(
+      root?.ephemeral?.volumeClaimTemplate?.spec?.resources?.requests?.storage,
+      "5Gi",
+    );
   });
 });

@@ -22,3 +22,24 @@ spec:
         - name: rhdh-secrets
   database:
     enableLocalDb: true
+  # The operator's default dynamic-plugins-root ephemeral volume requests 2Gi,
+  # which is too small for the current catalog index (ENOSPC in
+  # install-dynamic-plugins). Match the Helm chart's 5Gi.
+  # A workspace subscription.yaml that sets its own
+  # spec.deployment.patch...volumes list replaces this list entirely (array
+  # merge strategy "replace"), so it must include dynamic-plugins-root itself.
+  deployment:
+    patch:
+      spec:
+        template:
+          spec:
+            volumes:
+              - name: dynamic-plugins-root
+                ephemeral:
+                  volumeClaimTemplate:
+                    spec:
+                      accessModes:
+                        - ReadWriteOnce
+                      resources:
+                        requests:
+                          storage: 5Gi

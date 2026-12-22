@@ -32,7 +32,7 @@ Create a Backstage CR to define your RHDH instance.
 ### Example: `tests/config/subscription.yaml`
 
 ```yaml
-apiVersion: rhdh.redhat.com/v1alpha3
+apiVersion: rhdh.redhat.com/v1alpha5
 kind: Backstage
 metadata:
   name: backstage
@@ -51,6 +51,10 @@ spec:
   database:
     enableLocalDb: true
 ```
+
+### Dynamic Plugins Volume
+
+The default Backstage CR sets the `dynamic-plugins-root` ephemeral volume request to 5Gi. The operator default is 2Gi, which is too small for the current catalog index and makes `install-dynamic-plugins` fail with `ENOSPC`. If a workspace `tests/config/subscription.yaml` defines its own `spec.deployment.patch...volumes` list, that list replaces the default one entirely (the merge uses array strategy `replace`), so it must include a `dynamic-plugins-root` entry with the storage it needs.
 
 ## Version Selection
 
@@ -98,7 +102,7 @@ GITHUB_TOKEN=ghp_xxxxx
 ### `tests/config/subscription.yaml`
 
 ```yaml
-apiVersion: rhdh.redhat.com/v1alpha3
+apiVersion: rhdh.redhat.com/v1alpha5
 kind: Backstage
 metadata:
   name: backstage

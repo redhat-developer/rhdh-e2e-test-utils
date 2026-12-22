@@ -2,7 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.13] - Current
+## [2.2.14] - Current
+
+### Fixed
+
+- Keycloak auth preset now lists `guest` on the sign-in page (`signInPage: [oidc, guest]`), restoring `loginAsGuest()` for suites that use `auth: "keycloak"` (e.g. topology RBAC, quickstart). app-auth >= 1.2.0 (RHDH main / 2.1 catalog index) no longer adds the Guest button implicitly; older app-auth ignores the `guest` entry and stays OIDC-only. The preset already enables the guest backend module.
+- Operator deployments now request 5Gi for the `dynamic-plugins-root` ephemeral volume (operator default: 2Gi), fixing `install-dynamic-plugins` ENOSPC failures with the current catalog index.
+
+## [2.2.13]
 
 ### Fixed
 

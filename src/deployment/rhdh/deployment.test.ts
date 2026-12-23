@@ -1,5 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
+import path from "node:path";
+import os from "node:os";
+import { KubeConfig } from "@kubernetes/client-node";
+import { test as playwrightTest } from "@playwright/test";
+import { RHDHDeployment } from "./deployment.js";
+import { KubernetesClientHelper } from "../../utils/kubernetes-client.js";
 import { deepMerge } from "../../utils/merge-yamls.js";
 import { getNormalizedPluginMergeKey } from "../../utils/plugin-metadata.js";
 
@@ -108,5 +114,43 @@ describe("dynamic-plugins merge (no user config path)", () => {
     const includes = merged.includes as unknown[];
     assert.strictEqual(includes?.length, 1);
     assert.strictEqual(includes[0], "dynamic-plugins.default.yaml");
+  });
+});
+
+/**
+ * The RHDH_IMAGE guard must run at the start of deploy(): it is what makes
+ * Operator installs reject the override instead of silently ignoring it
+ * (deploy() never reaches _deployWithHelm on the operator path).
+ */
+describe("deploy() with RHDH_IMAGE", () => {
+  it("rejects the override with the operator installation method", async (t) => {
+    t.mock.method(playwrightTest, "info", () => ({
+      project: { testDir: path.join(os.tmpdir(), "e2e-image-override") },
+    }));
+    t.mock.method(KubeConfig.prototype, "loadFromDefault", () => {});
+    t.mock.method(KubeConfig.prototype, "makeApiClient", () => ({}));
+    const createNamespace = t.mock.method(
+      KubernetesClientHelper.prototype,
+      "createNamespaceIfNotExists",
+      async () => {},
+    );
+
+    for (const key of ["INSTALLATION_METHOD", "RHDH_IMAGE"]) {
+      const previous = process.env[key];
+      t.after(() => {
+        if (previous === undefined) delete process.env[key];
+        else process.env[key] = previous;
+      });
+    }
+    process.env.INSTALLATION_METHOD = "operator";
+    process.env.RHDH_IMAGE = "quay.io/rhdh-community/rhdh:pr-5699-be9a90d5";
+
+    const deployment = new RHDHDeployment("e2e-image-override");
+    await assert.rejects(
+      () => deployment.deploy({ timeout: null }),
+      /RHDH_IMAGE is only supported with the Helm installation method/,
+    );
+    // Rejected up front: no deployment work may start.
+    assert.strictEqual(createNamespace.mock.callCount(), 0);
   });
 });

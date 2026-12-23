@@ -2,11 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.14] - Current
+## [2.2.15] - Current
 
 ### Fixed
 
 - `CatalogApiHelper` lookups (`getEntity()`, `entityExists()`, `getEntityDescription()`, `getGroupEntity()`, `getGroupMembers()`) retry up to 3 times when the connection is reset before a response arrives (`socket hang up` / `ECONNRESET`). `expect.poll` does not retry a callback that throws, so one dropped connection used to fail the whole poll. HTTP error responses are not retried.
+
+## [2.2.14]
+
+### Added
+
+- `OpenLDAPHelper` accepts `{ enableTls: true }` to deploy LDAPS on port 1636 with a self-signed cert (for PQC `openssl s_client` probes). Adds `getServiceHost()`, `getLdapsPort()`, and `getLdapsUrl()`.
 
 ## [2.2.13]
 

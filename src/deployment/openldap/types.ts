@@ -6,6 +6,13 @@ export type OpenLDAPDeploymentOptions = {
   usersOu?: string;
   groupsOu?: string;
   port?: number;
+  /** LDAPS listen port when `enableTls` is true (default 1636). */
+  ldapsPort?: number;
+  /**
+   * When true, slapd listens on LDAPS with a self-signed cert (for PQC
+   * openssl s_client probes). Plain LDAP remains available on `port`.
+   */
+  enableTls?: boolean;
   imageRepository?: string;
   imageTag?: string;
   valuesFile?: string;
@@ -21,6 +28,8 @@ export type OpenLDAPDeploymentConfig = {
   usersOu: string;
   groupsOu: string;
   port: number;
+  ldapsPort: number;
+  enableTls: boolean;
   imageRepository: string;
   imageTag: string;
   seedLdifFile: string;

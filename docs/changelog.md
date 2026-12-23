@@ -2,7 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.13] - Current
+## [2.2.14] - Current
+
+### Added
+
+- `OpenLDAPHelper` accepts `{ enableTls: true }` to deploy LDAPS on port 1636 with a self-signed cert (for PQC `openssl s_client` probes). Adds `getServiceHost()`, `getLdapsPort()`, and `getLdapsUrl()`.
+
+## [2.2.13]
 
 ### Fixed
 

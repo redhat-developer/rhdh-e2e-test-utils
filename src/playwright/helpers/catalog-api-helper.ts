@@ -1,5 +1,8 @@
 import { APIRequestContext, request } from "@playwright/test";
 
+/** Retries for connections reset before a response arrives; HTTP errors are never retried. */
+const MAX_CONNECTION_RETRIES = 3;
+
 /**
  * Static helper for catalog entity lookups via the RHDH catalog API.
  * Used by event-driven discovery tests that poll for ingest completion.
@@ -56,6 +59,7 @@ export class CatalogApiHelper {
       headers: {
         Authorization: `Bearer ${token}`,
       },
+      maxRetries: MAX_CONNECTION_RETRIES,
     });
 
     if (!response.ok()) {

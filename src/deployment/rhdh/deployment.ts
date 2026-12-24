@@ -23,6 +23,7 @@ import {
   AUTH_CONFIG_PATHS,
   CHART_URL,
 } from "./constants.js";
+import { parseImageReference, setHelmImage } from "./image-reference.js";
 import type {
   DeploymentOptions,
   DeploymentConfig,
@@ -41,6 +42,16 @@ export class RHDHDeployment {
   }
 
   async deploy(options?: { timeout?: number | null }): Promise<void> {
+    // RHDH_IMAGE is Helm-only: the operator install takes the image from the
+    // Backstage CR. Reject before any deployment work starts so Operator
+    // installs don't silently drop the override.
+    const rhdhImage = process.env.RHDH_IMAGE;
+    if (rhdhImage && this.deploymentConfig.method !== "helm") {
+      throw new Error(
+        "RHDH_IMAGE is only supported with the Helm installation method",
+      );
+    }
+
     // Default 600s, custom number to override, null to skip and let consumer control the timeout
     const timeout = options?.timeout === undefined ? 600_000 : options.timeout;
     if (timeout !== null) {
@@ -257,6 +268,15 @@ export class RHDHDeployment {
         },
       };
       this._log(`Catalog index image: ${catalogIndexImage}`);
+    }
+
+    // Set the RHDH image when RHDH_IMAGE is provided, e.g.
+    // quay.io/rhdh-community/rhdh:pr-5699-be9a90d5. The variable is
+    // Helm-only; deploy() rejects it for any other installation method.
+    const rhdhImage = process.env.RHDH_IMAGE;
+    if (rhdhImage) {
+      setHelmImage(valueFileObject, parseImageReference(rhdhImage));
+      this._log(`RHDH image: ${rhdhImage}`);
     }
 
     this._logBoxen("Dynamic Plugins", valueFileObject.dynamicPlugins);

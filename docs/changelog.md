@@ -2,12 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.2.14] - Current
+## [2.2.15] - Current
+
+### Added
+
+- `RHDH_IMAGE` environment variable: deploys the given image reference over the Helm chart default by setting `image`. Accepts `registry/repository:tag`, `registry/repository@sha256:…` or both (the digest wins when both are present). When only a tag is set the previous `digest` is cleared. Helm only: `deploy()` rejects the variable with any other installation method instead of silently ignoring it.
+
+## [2.2.14]
 
 ### Added
 
 - `OpenLDAPHelper` accepts `{ enableTls: true }` to deploy LDAPS on port 1636 with a self-signed cert (for PQC `openssl s_client` probes). Adds `getServiceHost()`, `getLdapsPort()`, and `getLdapsUrl()`.
-- `RHDH_IMAGE` environment variable: deploys the given image reference over the Helm chart default by setting `image`. Accepts `registry/repository:tag`, `registry/repository@sha256:…` or both (the digest wins when both are present). When only a tag is set the previous `digest` is cleared. Helm only.
 
 ## [2.2.13]
 
